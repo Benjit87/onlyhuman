@@ -20,6 +20,9 @@ description: "Write, review and maintain onlyhuman specs, a descriptive language
 # command
 - say regenerate or regen to regenerate *.bot from the current *.human
 - say approve to implement the reviewed *.bot
+- say resolve to turn the assumptions listed at the end of *.bot back into *.human lines
+  - suggest the exact *.human lines with the ask-user-question tool; the human confirms or corrects each assumption
+  - then regenerate *.bot; resolved assumptions no longer appear in its assumption list
 
 # syntax definition for both .human and .bot
 - @ prefix variable = service / class
@@ -48,6 +51,10 @@ description: "Write, review and maintain onlyhuman specs, a descriptive language
   - one level only, the imported spec's own imports are not followed
   - a local definition with the same name wins
   - % should not be imported
+- `//edit` is a reserved comment; placed beside an entity, it asks the agent to help edit the spec for that entity
+  - e.g. `$Order //edit add a cancelled state`
+  - the text after `//edit` is the instruction; with none, the agent reviews the entity and suggests changes
+  - suggest the exact *.human lines with the ask-user-question tool, then remove the `//edit` once the human accepts
 
 # .bot definition
 - *.bot is a detailed, concise version of *.human for the human to review

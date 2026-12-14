@@ -34,7 +34,7 @@
 - [path][line] numbers are targets and get updated after coding, applies to every header
 
 # version control [./package.json][1]
-- version 0.10.0 is applied to package.json, vscode/package.json and zed/Cargo.toml
+- version 0.11.0 is applied to package.json, vscode/package.json and zed/Cargo.toml
   - %vscodeManifest [./vscode/package.json][1] // keep the extension version aligned
   - %zedManifest [./zed/Cargo.toml][1] // the version of the zed crate, the file name is Cargo.toml, spec.human writes it in lower case
   - %zedExtension [./zed/extension.toml][1] // the version of the zed extension manifest is kept aligned too, see assumption 49
@@ -102,12 +102,12 @@ $Structure [./src/parser.ts][6]
 - *.human and *.bot use the same child and indentation rules
 - consecutive-header is an error: a prefix header must have at least one child line before the next prefix header; blank lines do not count
 
-$PrefixVariable [./src/types.ts][65]
+$PrefixVariable [./src/types.ts][66]
 - only one prefix variable per line
 - in *.bot, they must have a pointer to the code e.g [./file.txt][10], jump to line 10 of file.txt
   - a pointer is the glued word [path][line], see $Data; applies to every prefix variable header and % child line of a *.bot
   - %pointerAt jumps from the header or % line to that code line [./src/definition.ts][232] // in @GoToDefinition
-  - broken-pointer in @Linter checks that a given pointer resolves [./src/linter.ts][21]
+  - broken-pointer in @Linter checks that a given pointer resolves [./src/linter.ts][125]
   - a prefix variable with no pointer is not an error today, see assumption 40
 - support postfix brackets for additional parameter details e.g %method(arg=A)
   - the brackets follow the name, glued, and carry parameter detail only; the name is what is before the `(`, so `%method(arg=A)` is the method `method`
@@ -168,12 +168,20 @@ $Token [./src/types.ts][16]
   - meaning is read by the robot, code only tokenizes it
 - comment_sentence // the words after //, this represent instructions or remarks
   - kept as one raw string, never tokenized further, never a reference
-  - instructions for the robot when generating, ignored by lint and go-to-definition
+  - instructions for the robot when generating, ignored by lint and go-to-definition, except the edit-marker rule
+- edit_marker // "//edit" placed beside a token, the words after it are an edit instruction for the agent, a reserved comment_sentence
+  - a comment_sentence whose text starts with the word edit right after the //, e.g a header `$Order` followed on the same line by `//edit` and the words add a cancelled state
+  - the words after edit are the instruction for the agent; they may be empty, then the agent reviews the line and suggests changes
+  - edit must end at a space or the end of the line, so `//editor` is an ordinary comment, and so is `// edit` with a space, see assumption 55
+  - it applies to the tokens before it on the same line; on a child line with nothing before it, it applies to the parent node, see assumption 54
+  - the comment token keeps kind comment and gets an edit flag [./src/tokenizer.ts][53], so go-to-definition, autocomplete and the highlighter treat it as any comment
+  - like any //, it is a comment only when it starts a space-separated run; a quoted `"//edit"` is a word, not an edit_marker
+  - the agent removes the edit_marker from *.human once the human accepts the change, and never carries it into *.bot, see assumption 57
 
-$Tokens [./src/types.ts][25]
+$Tokens [./src/types.ts][26]
 - $Token // list, in source order, line breaks kept via line number
 
-$Node [./src/types.ts][29]
+$Node [./src/types.ts][30]
 - $Token // the token of this line, first token after bullet
 - tokens // all $Token of the line, in order
 - depth
@@ -183,7 +191,7 @@ $Node [./src/types.ts][29]
 ?Data [./src/tokenizer.ts][8]
 - $Data
 
-?Parsed [./src/types.ts][40]
+?Parsed [./src/types.ts][41]
 - AST of $Node // tree of nodes, one per line
 - roots = header nodes, children nest by $Structure
 - a child with no header above it is kept at root and flagged by @Linter
@@ -207,10 +215,10 @@ $Node [./src/types.ts][29]
   - %parseText(text: string): Parsed [./src/parser.ts][53] // tokenize + parse in one call
     - the entry point used by @Linter, by go-to-definition, by the language server and by the CLI
 
-@Linter [./src/linter.ts][21]
+@Linter [./src/linter.ts][22]
 - ?Parsed -> lint -> diagnostics
 - method signatures
-  - %lint(parsed: Parsed, options: LintOptions = {}): Diagnostic[] [./src/linter.ts][21] // pure: parse tree + optional file info -> diagnostics, sorted by line then col
+  - %lint(parsed: Parsed, options: LintOptions = {}): Diagnostic[] [./src/linter.ts][22] // pure: parse tree + optional file info -> diagnostics, sorted by line then col
     - runs every rule in the rules list below on one parse tree, the same for *.human and *.bot
     - reads definitions from the tree plus the imported specs given by resolveImport, never reads a file itself
     - returns an empty list when there is nothing to report, never throws
@@ -256,11 +264,14 @@ $Node [./src/types.ts][29]
     - [path] is relative to the nearest folder that holds .git, found by walking up from the spec file
     - when no .git is found, [path] is relative to the parent of the spec/ folder
     - only checked when the caller passes file info
+  - edit-marker // warning in *.human: a pending "//edit" the agent has not applied yet; error in *.bot: "//edit" is only written in *.human
+    - reported on the comment token that carries the edit flag [./src/linter.ts][116], over the 6 characters of "//edit"
+    - the file kind comes from the file info path; without file info the line is read as *.human and reported as a warning, see assumption 56
 - not flagged
   - a bare $ @ ? with no name e.g `- $` in $Token
   - bare words e.g tokenize, they are behaviour names
   - # lines, they are requirement statements, not definitions
-  - anything inside a comment_sentence
+  - anything inside a comment_sentence, other than the edit-marker rule
   - a line that is only one operator, e.g under $Token, it is a listing
   - quoted text like `"$Name"`, it is a word
 
@@ -396,7 +407,7 @@ $Node [./src/types.ts][29]
 - onlyhuman --version // also -v
   - %version [./src/cli.ts][29] // prints the version of the installed onlyhuman package and returns 0
     - the number is the version field of the package's own package.json, found from the running file, so src/cli.ts and dist/cli.js both read ../package.json
-    - prints only the number, e.g. 0.10.0, one line on stdout, no prefix
+    - prints only the number, e.g. 0.11.0, one line on stdout, no prefix
     - only the flags --version and -v, there is no `version` command; the flag must be the only argument, anything else prints the usage and returns 2
     - package.json is already shipped in an npm package, so no files entry is needed
 - onlyhuman lsp
@@ -476,8 +487,13 @@ $Node [./src/types.ts][29]
 // 46. `onlyhuman lsp` is implemented at the end of src/cli.ts, before the main call, because the server loads on import; it adds --stdio when the client did not pass it, and extra arguments print the usage and return 2
 // 47. the existing npm script "lsp" (node src/lsp/server.ts --stdio) stays for local development
 // 48. the %lsp pointer is the lsp branch in src/cli.ts, not %main, since it runs outside main; zed work is in zed.bot
-// 49. spec.human says version 0.10.0 and lists zed/cargo.toml, read as zed/Cargo.toml, the file on disk (macOS is case-insensitive, other systems are not); zed/extension.toml also carries a version and Zed reads that one, so it is bumped with it, say so if it should stay behind
+// 49. spec.human says version 0.11.0 and lists zed/cargo.toml, read as zed/Cargo.toml, the file on disk (macOS is case-insensitive, other systems are not); zed/extension.toml also carries a version and Zed reads that one, so it is bumped with it, say so if it should stay behind
 // 50. approved: 0.10.0 is applied to package.json, vscode/package.json, zed/Cargo.toml, zed/extension.toml and .claude-plugin/plugin.json, plus the package's own version lines in package-lock.json, vscode/package-lock.json and zed/Cargo.lock; other version strings in the lockfiles are dependencies and were left; dist/ and the .vsix were not rebuilt, so `node dist/cli.js --version` still prints 0.9.0 until `npm run build:cli`; vscode.bot and zed.bot still say 0.9.0 until they are regenerated
 // 51. "version -> show version number" is read as a flow to the flags `onlyhuman --version` and `-v`, there is no `version` command; the number is read from the package's package.json at run time, so a bump needs no code edit; an extra argument prints the usage and returns 2
 // 52. the skill path is skills/onlyhuman/SKILL.md both in the library and in a user project, mirroring the plugin layout; an older <dir>/onlyhuman/SKILL.md is left in place and not migrated, so a project can hold both
 // 53. package.json files lists skills and .claude-plugin so both ship in the npm package; .claude-plugin/plugin.json is not named in spec.human, it is listed in the layout because the human added it, its version should match # version control, and the vscode client does not use them
+// 54. "placed beside a token" is read as: "//edit" after one or more tokens on the same line, on a header or a child line, applies to those tokens; a child line holding only "//edit" applies to its parent node
+// 55. only the exact glued form "//edit" in lower case is reserved, as the skill writes it; "// edit" with a space and "//Edit" are ordinary comments, say so if they should count
+// 56. the linter needs the file kind to pick warning or error; it is read from the file info path, and without file info the line is linted as *.human, so a *.bot linted without file info only gets a warning
+// 57. "carry every variable prefix and symbol from *.human into *.bot" does not cover "//edit", it is an instruction to the agent, not part of the spec; spec.human's own "//edit" lines are quoted so they are words and do not trigger the rule; implemented in src/tokenizer.ts (edit flag on Token) and src/linter.ts, tested in tests/core.test.ts
+// 58. regen after the version in spec.human went to 0.11.0; assumption 50 is the record of the 0.10.0 bump and is left as it was; approved: 0.11.0 is applied to package.json, vscode/package.json, zed/Cargo.toml, zed/extension.toml and .claude-plugin/plugin.json, plus the package's own version lines in package-lock.json, vscode/package-lock.json and zed/Cargo.lock; dependency versions in the lockfiles were left; dist/ and the .vsix were not rebuilt, so `node dist/cli.js --version` prints the old number until `npm run build:cli`
