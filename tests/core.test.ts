@@ -209,3 +209,25 @@ test('go-to-definition: postfix brackets on a % are parameter detail, the name i
   assert.equal(definitionAt(human, 3, 3, robot)?.line, 3) // %run -> %run(arg=A)
   assert.equal(pointerAt(robot, 2, 3)?.line, 25) // pointer after the brackets
 })
+
+test('tokenizer: //edit marks the comment token as an edit_marker', () => {
+  const edit = (s: string) => tokenize(s).filter((t) => t.kind === 'comment').map((t) => !!t.edit)
+  assert.deepEqual(kinds('$Order //edit add a state'), ['prefix:$', 'word:Order', 'comment://', 'comment_sentence:edit add a state'])
+  assert.deepEqual(edit('$Order //edit add a state'), [true])
+  assert.deepEqual(edit('- x //edit'), [true])
+  assert.deepEqual(edit('- x //editor'), [false])
+  assert.deepEqual(edit('- x // edit'), [false])
+  assert.deepEqual(edit('- x //Edit'), [false])
+  assert.deepEqual(edit('- x "//edit"'), [])
+})
+
+test('linter: edit-marker is a warning in *.human and an error in *.bot', () => {
+  const p = parseText('$A //edit add a state\n- x $A')
+  const pick = (d: { rule: string; severity: string; col: number; length: number }[]) =>
+    d.filter((x) => x.rule === 'edit-marker').map((x) => `${x.severity}:${x.col}:${x.length}`)
+  assert.deepEqual(pick(lint(p)), ['warning:3:6'])
+  assert.deepEqual(pick(lint(p, { file: { path: 'x.human', siblingExists: true } })), ['warning:3:6'])
+  assert.deepEqual(pick(lint(p, { file: { path: 'x.bot', siblingExists: true } })), ['error:3:6'])
+  assert.deepEqual(rules('$A // edit later\n- x $A'), [])
+  assert.deepEqual(rules('$A\n- "//edit" is quoted $A'), [])
+})

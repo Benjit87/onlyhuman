@@ -50,6 +50,8 @@ export function tokenize(text: string): Tokens {
 
       if (run.startsWith('//')) {
         push('comment', '//', pos)
+        // edit_marker: //edit glued, lower case, then a space or end of line
+        if (/^edit(?:[ \t]|$)/.test(raw.slice(pos + 2))) tokens[tokens.length - 1].edit = true
         const rest = raw.slice(pos + 2).trim()
         if (rest) push('comment_sentence', rest, raw.indexOf(rest, pos + 2))
         break // comment runs to end of line

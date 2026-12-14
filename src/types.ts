@@ -20,6 +20,7 @@ export interface Token {
   col: number // 0-based
   length: number
   indent: string // leading whitespace of the token's line
+  edit?: true // on a comment token written as //edit, the reserved edit_marker
 }
 
 export type Tokens = Token[]

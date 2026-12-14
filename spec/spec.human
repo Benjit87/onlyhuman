@@ -6,7 +6,7 @@
 - describe every method under each service name in details via %
 
 # version control
-- version: 0.10.0
+- version: 0.11.0
 - update for all modules
   - vscode/package.json
   - zed/cargo.toml
@@ -48,6 +48,7 @@ $Token
 - +
 - word // can represent methods or a defined behavior or just a sentence, semantically driven
 - comment_sentence // the words after // , this represent instructions or remarks
+- edit_marker // "//edit" placed beside a token, the words after it are an edit instruction for the agent, a reserved comment_sentence
 - ==
 - -
 - word // a // inside quotes e.g "//" is a word, not a comment
@@ -102,6 +103,8 @@ $Tokens
 - missing-human, same as missing-robot, for *.bot
 - import <file>.human as @<alias> imports under the alias, references must be "@alias.name"
 - import <file>.human imports every definition unqualified
+- edit-marker is a warning in *.human, the spec has a pending "//edit"
+- edit-marker in *.bot is an error, "//edit" is only written in *.human
 
 @LSP
 - @GoToDefinition

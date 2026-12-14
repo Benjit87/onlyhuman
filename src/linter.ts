@@ -4,7 +4,8 @@ import type { Diagnostic, Node, Parsed, Severity, Token } from './types.ts'
 import { PREFIXES } from './types.ts'
 
 export interface LintOptions {
-  // pass when the file is on disk: enables missing-robot, missing-human, broken-pointer and unresolved-import
+  // pass when the file is on disk: enables missing-robot, missing-human, broken-pointer and unresolved-import,
+  // and makes edit-marker an error in a *.bot
   file?: {
     path: string
     siblingExists: boolean // x.human <-> x.bot
@@ -110,6 +111,15 @@ export function lint(parsed: Parsed, options: LintOptions = {}): Diagnostic[] {
     const top = { line: 1, col: 0, length: 1 }
     if (file.path.endsWith('.human')) add('missing-robot', 'warning', top, 'no sibling .bot file found')
     if (file.path.endsWith('.bot')) add('missing-human', 'warning', top, 'no sibling .human file found')
+  }
+
+  // edit-marker: a pending //edit; *.bot is an error, *.human or no file info a warning
+  const inRobot = !!file?.path.endsWith('.bot')
+  for (const t of parsed.tokens) {
+    if (t.kind !== 'comment' || !t.edit) continue
+    const marker = { line: t.line, col: t.col, length: '//edit'.length }
+    if (inRobot) add('edit-marker', 'error', marker, '//edit is only written in *.human, change *.human and regenerate')
+    else add('edit-marker', 'warning', marker, 'pending //edit, ask the agent to apply it')
   }
 
   if (file?.lineCount && file.path.endsWith('.bot')) {
