@@ -8,6 +8,11 @@
     {
         "name": "onlyhuman-skills",
         "source": "./",
+        "policy": {
+          "installation": "AVAILABLE",
+          "authentication": "ON_INSTALL"
+        },
+        "category": "Productivity",
         "description": "Skill for writing and reviewing onlyhuman specs: you write concise *.human intent, the agent generates the detailed *.bot for review, then implements it on approval."
     }
   ]
