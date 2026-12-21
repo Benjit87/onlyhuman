@@ -1,0 +1,20 @@
+{
+  "name": "onlyhuman",
+  "interface": {
+    "displayName": "OnlyHuman"
+  },
+  "plugins": [
+    {
+      "name": "onlyhuman-skills",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
