@@ -1,0 +1,20 @@
+{
+  "name": "onlyhuman-skills",
+  "version": "0.10.0",
+  "description": "Write, review and implement OnlyHuman specifications.",
+  "author": {
+    "name": "benjit87",
+    "url": "https://github.com/Benjit87/onlyhuman"
+  },
+  "homepage": "https://github.com/Benjit87/onlyhuman",
+  "repository": "https://github.com/Benjit87/onlyhuman",
+  "license": "MIT",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "OnlyHuman",
+    "shortDescription": "Write, review and implement specs",
+    "longDescription": "Turn concise .human specifications into detailed .bot plans for review, then implement approved plans with traceable links to the code.",
+    "developerName": "benjit87",
+    "category": "Productivity"
+  }
+}

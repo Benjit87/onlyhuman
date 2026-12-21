@@ -56,4 +56,12 @@ or, as a Claude Code plugin (Claude Code 2.1.275 or later):
 /plugin install onlyhuman-skills --marketplace Benjit87/onlyhuman
 ```
 
+For Codex, register the OnlyHuman marketplace:
+
+```bash
+codex plugin marketplace add Benjit87/onlyhuman
+```
+
+Restart the ChatGPT desktop app, open the Plugins Directory, select the `onlyhuman` marketplace, and install **OnlyHuman**. To test from a local clone, run `codex plugin marketplace add .` from the repository root instead.
+
 For editor highlighting, linting and go-to-definition, install the VS Code extension from a clone of this repo with `cd vscode && ./install-local.sh`. See [doc/DETAILS.md](doc/DETAILS.md) for the full syntax, CLI and editor details.
