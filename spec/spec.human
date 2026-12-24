@@ -6,7 +6,7 @@
 - describe every method under each service name in details via %
 
 # version control
-- version: 0.11.0
+- version: 0.12.0
 - update for all modules
   - vscode/package.json
   - zed/cargo.toml
@@ -31,7 +31,7 @@ $Structure
 
 $PrefixVariable
 - only one prefix variable per line
-- in *.bot, they must have a pointer to the code e.g [./file.txt][10] , jump to line 10 of file.txt
+- in *.bot, every prefix variable definition must have a code pointer on the same line e.g. "@Service [./example.ts][16]"
 - support postfix brackets for additional parameter details e.g %method(arg=A)
 - prefix token
   - $
@@ -98,6 +98,7 @@ $Tokens
 - provide relevant method signatures with some explanation
 - unused-definition is a warning
 - missing-robot only checked when file info is passed
+- missing-pointer is a warning when a *.bot prefix variable definition has no code pointer on the same line
 - [path][line] target must exist, warning if the file or line is missing
 - [path] is relative to the folder that holds .git or the parent of spec folder
 - missing-human, same as missing-robot, for *.bot
