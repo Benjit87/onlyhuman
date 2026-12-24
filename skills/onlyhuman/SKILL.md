@@ -1,6 +1,6 @@
 ---
 name: onlyhuman
-description: "Write, review and maintain onlyhuman specs, a descriptive language where the human writes *.human (concise, intent and semantically driven, with a few syntax prefixes for structure and composition) and the agent writes the matching *.bot (detailed spec) under the spec folder. Use when the user mentions *.human or *.bot files, says regenerate, regen or approve, wants a spec reviewed or written before implementation, or wants to initialize a project skill."
+description: "Write, review and maintain onlyhuman specs, a descriptive language where the human writes *.human (concise, intent and semantically driven, with a few syntax prefixes for structure and composition) and the agent writes the matching *.bot (detailed spec) under the spec folder. Use when the user mentions *.human or *.bot files, says regen or approve, wants a spec reviewed or written before implementation, or wants to initialize a project skill."
 ---
 
 # introduction
@@ -14,15 +14,16 @@ description: "Write, review and maintain onlyhuman specs, a descriptive language
 - *.human is usually written by the human
   - to assist provide a ask-user-question tool suggesting which line should the agent replace/add for the human
   - grill the human when something is ambiguous or wrong
-  - ask before generating, if the human says go ahead anyway list the assumptions at the end of the .bot
+  - list any unresolved assumptions at the end of *.bot during the next requested regeneration
 - a line with no leading - must start with a prefix
 
 # command
-- say regenerate or regen to regenerate *.bot from the current *.human
-- say approve to implement the reviewed *.bot
+- Generate or regenerate *.bot from the current *.human only when the human explicitly issues the command `regen`. Stop after presenting the result for review.
+- Implement the reviewed *.bot only when the human explicitly issues the command `approve`.
+- Each command authorizes one action only. Questions, mentions of a command, feedback, spec edits and earlier commands do not authorize either action.
 - say resolve to turn the assumptions listed at the end of *.bot back into *.human lines
   - suggest the exact *.human lines with the ask-user-question tool; the human confirms or corrects each assumption
-  - then regenerate *.bot; resolved assumptions no longer appear in its assumption list
+  - stop after updating *.human. Wait for `regen` before removing resolved assumptions from *.bot
 
 # syntax definition for both .human and .bot
 - @ prefix variable = service / class
@@ -60,13 +61,13 @@ description: "Write, review and maintain onlyhuman specs, a descriptive language
 - *.bot is a detailed, concise version of *.human for the human to review
 - implementation follows the semantic meaning of the human-written tokens
 - carry every variable prefix and symbol from *.human into *.bot
-- for each prefix variable, add a relative pointer to the implementing code line, e.g. [./example.txt][16]
+- For each prefix variable, append its relative pointer to the implementing code line on the same line as the definition, e.g. `@Service [./example.ts][16]`.
   - the path is relative to the nearest folder containing .git; if none, the parent of the spec/ folder
-  - update line numbers after coding
+  - refresh line numbers on the next `regen` after coding
 - list assumptions at the end of *.bot when *.human leaves something open
 - lint *.bot before presenting it; it must have no errors
 - ask the human to review *.bot before implementation
-- never edit *.bot directly; change *.human and regenerate
+- never edit *.bot directly. After changes to *.human, wait for `regen`
 - suggest the exact *.human lines to add or change
 - offer to regenerate *.bot after reviewing *.human
 - never delete a file without asking

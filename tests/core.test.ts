@@ -145,6 +145,22 @@ test('go-to-definition: # requirement headers match their robot header and point
   assert.equal(pointerAt(robot, 1, 20), undefined)
 })
 
+test('linter: only .bot definitions require same-line pointers, even without a project root', () => {
+  const parsed = parseText([
+    '@Service', '- [./example.ts][1]', '- %run(arg=A)', '- %stop [./example.ts][2]',
+    '$Data', '- @Service', '?Ready', '- %', '# requirement', '- detail',
+    '// comment', 'import other.human', '- % listing', '@Other [./example.ts][3]',
+  ].join('\n'))
+  const warnings = (path: string) => lint(parsed, { file: { path, siblingExists: true } })
+    .filter((d) => d.rule === 'missing-pointer')
+    .map((d) => [d.line, d.col, d.severity])
+  assert.deepEqual(warnings('x.bot'), [
+    [1, 0, 'warning'], [3, 2, 'warning'], [5, 0, 'warning'], [7, 0, 'warning'], [9, 0, 'warning'],
+  ])
+  assert.deepEqual(warnings('x.human'), [])
+  assert.ok(!lint(parsed).some((d) => d.rule === 'missing-pointer'))
+})
+
 test('linter: missing-human and broken-pointer on a robot', () => {
   const p = parseText('$A [./src/a.ts][3]\n- @B\n@B [./nope.ts][1]\n- $A\n#req [./src/a.ts][99]\n')
   const lineCount = (path: string) => (path === './src/a.ts' ? 10 : undefined)

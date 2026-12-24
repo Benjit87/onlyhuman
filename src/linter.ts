@@ -4,7 +4,7 @@ import type { Diagnostic, Node, Parsed, Severity, Token } from './types.ts'
 import { PREFIXES } from './types.ts'
 
 export interface LintOptions {
-  // pass when the file is on disk: enables missing-robot, missing-human, broken-pointer and unresolved-import,
+  // pass when the file is on disk: enables missing-robot, missing-human, missing-pointer, broken-pointer and unresolved-import,
   // and makes edit-marker an error in a *.bot
   file?: {
     path: string
@@ -122,11 +122,22 @@ export function lint(parsed: Parsed, options: LintOptions = {}): Diagnostic[] {
     else add('edit-marker', 'warning', marker, 'pending //edit, ask the agent to apply it')
   }
 
-  if (file?.lineCount && file.path.endsWith('.bot')) {
+  if (inRobot) {
     for (const node of parsed.nodes) {
-      if (node.kind !== 'header') continue
+      const token = node.token
+      if (!token) continue
+      const header = node.kind === 'header' && token.kind === 'prefix'
+      const name = node.tokens[2]
+      const method = node.kind === 'child' && token.kind === 'percent'
+        && name?.kind === 'word' && name.col === token.col + 1
+      if (!header && !method) continue
+
       const ptr = pointerOf(node)
-      if (!ptr) continue
+      if (!ptr) {
+        add('missing-pointer', 'warning', token, 'add a [path][line] code pointer on the same line as the definition')
+        continue
+      }
+      if (!header || !file?.lineCount) continue
       const count = file.lineCount(ptr.path)
       if (count === undefined) add('broken-pointer', 'warning', ptr.token, `${ptr.path} does not exist`)
       else if (ptr.line < 1 || ptr.line > count) {
