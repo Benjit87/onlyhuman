@@ -1,16 +1,16 @@
 // @Linter: ?Parsed -> lint -> diagnostics
-import { collectSymbols, importsOf, pointerOf } from './definition.ts'
+import { collectSymbols, importsOf, parsePointer } from './definition.ts'
 import type { Diagnostic, Node, Parsed, Severity, Token } from './types.ts'
 import { PREFIXES } from './types.ts'
 
 export interface LintOptions {
-  // pass when the file is on disk: enables missing-robot, missing-human, missing-pointer, broken-pointer and unresolved-import,
+  // pass when the file is on disk: enables missing-robot, missing-human, broken-pointer and unresolved-import,
   // and makes edit-marker an error in a *.bot
   file?: {
     path: string
     siblingExists: boolean // x.human <-> x.bot
     // line count of the file a [path] points to, undefined if it is missing.
-    // leave out when there is no project root, broken-pointer is then skipped
+    // leave out when there is no project root, only pointer syntax is checked
     lineCount?: (pointerPath: string) => number | undefined
     // parsed spec an import line names, undefined if it is missing. Only that spec, its own imports are not followed.
     resolveImport?: (name: string) => Parsed | undefined
@@ -139,16 +139,22 @@ export function lint(parsed: Parsed, options: LintOptions = {}): Diagnostic[] {
         && name?.kind === 'word' && name.col === token.col + 1
       if (!header && !method) continue
 
-      const ptr = pointerOf(node)
-      if (!ptr) {
-        add('missing-pointer', 'warning', token, 'add a [path][line] code pointer on the same line as the definition')
-        continue
-      }
-      if (!header || !file?.lineCount) continue
-      const count = file.lineCount(ptr.path)
-      if (count === undefined) add('broken-pointer', 'warning', ptr.token, `${ptr.path} does not exist`)
-      else if (ptr.line < 1 || ptr.line > count) {
-        add('broken-pointer', 'warning', ptr.token, `${ptr.path} has ${count} lines, no line ${ptr.line}`)
+      // A draft can be unlinked. Ignore ordinary bracketed text such as [optional].
+      for (const t of node.tokens) {
+        if (t.kind !== 'word' || !t.text.startsWith('[')) continue
+        const ptr = parsePointer(t)
+        if (!ptr) {
+          if (t.text.includes('][') || /^\[[^\]]*(?:\/|\.\w+)/.test(t.text)) {
+            add('broken-pointer', 'warning', t, 'expected [path][line] with a positive line number')
+          }
+          continue
+        }
+        if (!file?.lineCount) continue
+        const count = file.lineCount(ptr.path)
+        if (count === undefined) add('broken-pointer', 'warning', t, `${ptr.path} does not exist`)
+        else if (ptr.line > count) {
+          add('broken-pointer', 'warning', t, `${ptr.path} has ${count} lines, no line ${ptr.line}`)
+        }
       }
     }
   }

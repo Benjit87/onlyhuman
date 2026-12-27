@@ -2,7 +2,9 @@
 - a parser for onlyhuman skill syntax
 - do not call onlyhuman cli as this project is about creating it, only read in skills/onlyhuman/SKILL.md
 - implementation is in typescript
-- [path][line] numbers are targets and get updated after coding.
+- regen leaves proposals unlinked, refreshes verified pointers after moves and removes links to missing implementations
+- approve implements and tests first, then updates only verified code pointers in the reviewed *.bot
+  - preserve all other text and leave unfinished definitions unlinked
 - describe every method under each service name in details via %
 
 # version control
@@ -31,7 +33,7 @@ $Structure
 
 $PrefixVariable
 - only one prefix variable per line
-- in *.bot, every prefix variable definition must have a code pointer on the same line e.g. "@Service [./example.ts][16]"
+- in *.bot, link an implemented header or named % method on the same line as its definition e.g. "@Service [./example.ts][16]"
 - support postfix brackets for additional parameter details e.g %method(arg=A)
 - prefix token
   - $
@@ -55,7 +57,7 @@ $Token
 - "import"
   - "import module.human as @<alias>" // as @alias is required
   - standalone and child imports work in both formats, including "import module.bot as @<alias>" in .bot
-  - regen preserves import targets, aliases, qualified references and implementation pointers
+  - regen preserves import targets, aliases, qualified references and verified implementation pointers
   - "@alias.api_service" // refers to @api_service of module.human, an alias is a qualifier that calls its service
   - "@alias.$Name" // a $ or ? name of module.human, the prefix after the dot picks the kind, no prefix means @
   - @<alias> // an @ definition, so it is unused-definition and duplicate-definition checked
@@ -100,8 +102,8 @@ $Tokens
 - provide relevant method signatures with some explanation
 - unused-definition is a warning
 - missing-robot only checked when file info is passed
-- missing-pointer is a warning when a *.bot prefix variable definition has no code pointer on the same line
-- [path][line] target must exist, warning if the file or line is missing
+- allow *.bot definitions without pointers
+- broken-pointer warns about malformed [path][line] pointers and missing files or lines on headers and named % methods
 - [path] is relative to the folder that holds .git or the parent of spec folder
 - missing-human, same as missing-robot, for *.bot
 - "import <file>.human as @<alias>" requires qualified references like "@alias.name"

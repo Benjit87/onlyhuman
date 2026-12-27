@@ -19,7 +19,7 @@ description: "Write, review and maintain onlyhuman specs, a descriptive language
 
 # command
 - Generate or regenerate *.bot from the current *.human only when the human explicitly issues the command `regen`. Stop after presenting the result for review.
-- Implement the reviewed *.bot only when the human explicitly issues the command `approve`.
+- Implement the reviewed *.bot only when the human explicitly issues the command `approve`. This includes the pointer-only update below.
 - Each command authorizes one action only. Questions, mentions of a command, feedback, spec edits and earlier commands do not authorize either action.
 - say resolve to turn the assumptions listed at the end of *.bot back into *.human lines
   - suggest the exact *.human lines with the ask-user-question tool; the human confirms or corrects each assumption
@@ -63,13 +63,17 @@ description: "Write, review and maintain onlyhuman specs, a descriptive language
 - implementation follows the semantic meaning of the human-written tokens
 - carry every variable prefix and symbol from *.human into *.bot
 - On `regen`, preserve import paths, aliases, qualified references and valid implementation pointers on their definitions. Keep .human targets as written. Retain explicit .bot imports such as `import storage/indexeddb.bot as @DB` and their qualified uses when still applicable. Both standalone and child imports work in .bot.
-- Keep import lines free of implementation pointers. For each prefix variable, append its relative pointer to the implementing code line on the same line as the definition, e.g. `@Service [./example.ts][16]`.
-  - the path is relative to the nearest folder containing .git; if none, the parent of the spec/ folder
-  - refresh line numbers on the next `regen` after coding
+- A code pointer records a verified implementation. A draft or unfinished definition needs no pointer.
+  - On initial `regen`, leave proposed definitions unlinked. Link existing definitions only after inspecting the actual implementation.
+  - During `approve`, implement and test the reviewed work first. After successful implementation, reopen the final source and verify the exact file and 1-based line for each completed definition. Then update only the pointers in the reviewed *.bot. Preserve all other text, comments, ordering and formatting. Leave unfinished definitions unlinked.
+  - On later `regen`, recheck each link against the code even if the line is still in range. Refresh moved paths and line numbers. Remove stale pointers when the implementation is gone or cannot be verified. Leave new proposals unlinked.
+  - Never guess a target or use a blank line, placeholder, call site or nearby integration point such as an HTTP handler for a proposed service.
+  - Append `[path][line]` on the same line as the implemented header or named % method, before any comment, e.g. `@Service [./example.ts][16]`. Keep import lines free of pointers.
+  - Use paths relative to the nearest folder containing .git or, if absent, the parent of the spec/ folder. Check the final links and lint the updated *.bot.
 - list assumptions at the end of *.bot when *.human leaves something open
 - lint *.bot before presenting it; it must have no errors
 - ask the human to review *.bot before implementation
-- never edit *.bot directly. After changes to *.human, wait for `regen`
+- Outside `regen`, only the verified pointer updates during `approve` may change *.bot. After changes to *.human, wait for `regen`
 - suggest the exact *.human lines to add or change
 - offer to regenerate *.bot after reviewing *.human
 - never delete a file without asking

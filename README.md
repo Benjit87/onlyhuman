@@ -4,7 +4,7 @@ onlyhuman is a descriptive language for specs. You write intent in plain bullets
 
 onlyhuman is just a light syntax for writing your intent. Stop chatting, start writing your own context.
 
-It takes you from your intent to an implementation plan to code, and every step is traceable and pointable. Your intent lives in `*.human`. The robot (your AI agent) turns it into a detailed implementation plan in `*.bot`. Each header in the plan points to the code line that implements it, and go-to-definition follows that chain from intent to plan to code.
+It takes you from your intent to an implementation plan to code, and every step is traceable and pointable. Your intent lives in `*.human`. The robot (your AI agent) turns it into a detailed implementation plan in `*.bot`. Once the agent verifies the implementation, Go to Definition takes you from intent to plan to code.
 
 ## Example
 
@@ -27,7 +27,7 @@ $Order
   - rejects an empty basket
 ```
 
-The robot writes `spec/orders.bot` from it. In the `.bot`, each header ends with a pointer to its code, for example `@Checkout [./src/checkout.ts][12]`.
+On `regen`, the agent writes `spec/orders.bot` and leaves proposed definitions unlinked. On `approve`, it implements and tests the work, then adds verified pointers such as `@Checkout [./src/checkout.ts][12]`. Later regenerations refresh moved links and remove stale ones.
 
 ## Install
 
