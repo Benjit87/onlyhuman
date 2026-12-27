@@ -22,7 +22,7 @@
   ],
   "repository": {
     "import": {
-      "match": "^([ ]*(?:-[ ]+)?)(import)[ ]+((?!//)[^\\s*]+)(?:[ ]+(as)[ ]+(@\\w+))?(?=(?:[ ]+//.*)?[ ]*$)",
+      "match": "^([ ]*(?:-[ ]+)?)(import)[ ]+((?!//)[^\\s*]+)(?:[ ]+(as)[ ]+(@\\w+))(?=(?:[ ]+//.*)?[ ]*$)",
       "captures": {
         "1": { "patterns": [{ "match": "-", "name": "punctuation.definition.list.begin.human" }] },
         "2": { "name": "keyword.control.import.human" },

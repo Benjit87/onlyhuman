@@ -11,10 +11,10 @@ export interface SymbolRef {
 
 const QUALIFIED_RE = /^\.([$?]?)([A-Za-z0-9_]+)/ // .name is @name, .$name and .?name pick the kind
 
-export function collectSymbols(parsed: Parsed): SymbolRef[] {
+export function collectSymbols(parsed: Parsed, includeAliases = true): SymbolRef[] {
   const out: SymbolRef[] = []
   const toks = parsed.tokens
-  const aliasPrefixes = new Set(importsOf(parsed).flatMap((r) => r.aliasPrefix ?? []))
+  const aliasPrefixes = new Set(importsOf(parsed).map((r) => r.aliasPrefix))
   for (let i = 0; i < toks.length; i++) {
     const p = toks[i]
     if (p.kind !== 'prefix' || !SYMBOL_PREFIXES.includes(p.text)) continue
@@ -35,6 +35,7 @@ export function collectSymbols(parsed: Parsed): SymbolRef[] {
       })
       continue
     }
+    if (!includeAliases && aliasPrefixes.has(p)) continue
     const isDefinition = aliasPrefixes.has(p) || parsed.nodes.some((n) => n.kind === 'header' && n.token === p)
     out.push({
       key: p.text + name.text,
@@ -48,19 +49,19 @@ export function collectSymbols(parsed: Parsed): SymbolRef[] {
 export interface ImportRef {
   name: string // file name as written, resolved under spec/
   token: Token // the file name word
-  alias?: string // the name after `as @`, its definitions are then referenced as @alias.name
-  aliasToken?: Token // the alias name word
-  aliasPrefix?: Token // the @ before it
+  alias: string // the name after `as @`, its definitions are then referenced as @alias.name
+  aliasToken: Token // the alias name word
+  aliasPrefix: Token // the @ before it
 }
 
-// the file named by an import line, and its alias when it has `as alias`
+// the file named by an import line, and its required alias
 export function importOf(node: Node): ImportRef | undefined {
   const i = node.tokens.findIndex((t) => t.kind === 'import')
   const file = i === -1 ? undefined : node.tokens[i + 1]
   if (!file) return undefined
   const [as, at, alias] = node.tokens.slice(i + 2)
   const aliased = as?.kind === 'word' && as.text === 'as' && at?.kind === 'prefix' && at.text === '@' && alias?.kind === 'word'
-  return aliased ? { name: file.text, token: file, alias: alias.text, aliasToken: alias, aliasPrefix: at } : { name: file.text, token: file }
+  return aliased ? { name: file.text, token: file, alias: alias.text, aliasToken: alias, aliasPrefix: at } : undefined
 }
 
 export function importsOf(parsed: Parsed): ImportRef[] {
@@ -166,23 +167,32 @@ export function definitionAt(
     const target = findDefinition(robot, sym.key)
     if (target) return { ...target, file: 'robot' }
   }
-  if (sym.qualifier) {
-    // the @alias part goes to the import line that defines it
-    if (col <= sym.location.col + sym.qualifier.length) return findDefinition(parsed, '@' + sym.qualifier)
-    // the .name part goes to the header of name in the file imported as alias
-    const ref = importsOf(parsed).find((r) => r.alias === sym.qualifier)
-    const spec = ref && resolveImport?.(ref.name)
-    const target = spec && findDefinition(spec, sym.key)
-    return ref && target ? { ...target, importFile: ref.name } : undefined
+  if (sym.qualifier && col <= sym.location.col + sym.qualifier.length) {
+    const alias = importsOf(parsed).find((r) => r.alias === sym.qualifier)?.aliasPrefix
+    return alias && { col: alias.col, length: sym.qualifier.length + 1, line: alias.line }
   }
-  const local = findDefinition(parsed, sym.key)
-  if (local || !resolveImport) return local
-  // a reference to an imported name goes to its header in the imported file, aliased imports only by alias.name
-  for (const ref of importsOf(parsed).filter((r) => !r.alias)) {
-    const target = findDefinition(resolveImport(ref.name) ?? { roots: [], nodes: [], tokens: [] }, sym.key)
-    if (target) return { ...target, importFile: ref.name }
+  return resolveSymbol(parsed, sym.key, sym.qualifier, resolveImport)
+}
+
+type Resolver = (name: string) => Parsed | undefined
+
+export function definitionByName(parsed: Parsed, name: string, resolveImport: Resolver): Location | undefined {
+  const dot = name.indexOf('.')
+  if (name.startsWith('@') && dot > 1) {
+    const member = QUALIFIED_RE.exec(name.slice(dot))
+    if (!member || dot + member[0].length !== name.length) return undefined
+    return resolveSymbol(parsed, (member[1] || '@') + member[2], name.slice(1, dot), resolveImport)
   }
-  return undefined
+  return resolveSymbol(parsed, name, undefined, resolveImport)
+}
+
+function resolveSymbol(parsed: Parsed, key: string, qualifier?: string, resolveImport?: Resolver): Location | undefined {
+  if (!qualifier) return findDefinition(parsed, key)
+  const ref = importsOf(parsed).find((r) => r.alias === qualifier)
+  if (!ref) return undefined
+  const spec = resolveImport?.(ref.name)
+  const target = spec && collectSymbols(spec, false).find((s) => s.isDefinition && s.key === key)
+  return target && { ...target.location, importFile: ref.name }
 }
 
 // %method(arg=A) is the method `method`, the postfix brackets are parameter detail only

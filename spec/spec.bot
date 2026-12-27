@@ -4,7 +4,7 @@
 #implementation [./package.json][1]
 - implement a parser for onlyhuman skill syntax; this covers the *.human and *.bot spec language described here
 - language is TypeScript, development requires Node >= 22.18, strict mode
-- parser, linter and definition core are pure functions, no editor or fs dependency // shared by @LSP and @CLI
+- @CLI and the language server share pure parsing, linting and definition functions without editor or filesystem dependencies
 - go-to-definition works on *.bot as well as *.human, and so does @Linter
 - do not call the onlyhuman cli while building this project, it is what is being created; read skills/onlyhuman/SKILL.md for the rules, and check the work with npm test
 - layout
@@ -33,12 +33,13 @@
   - vscode/LICENSE // the same MIT license, shipped in the .vsix
 - [path][line] numbers are targets and get updated after coding, applies to every header
 
-# version control [./package.json][1]
-- apply version 0.12.0 to package.json, vscode/package.json and zed/Cargo.toml
-  - %vscodeManifest [./vscode/package.json][1] // keep the extension version aligned
-  - %zedManifest [./zed/Cargo.toml][1] // the version of the zed crate, the file name is Cargo.toml, spec.human writes it in lower case
-  - %zedExtension [./zed/extension.toml][1] // the version of the zed extension manifest is kept aligned too, see assumption 49
-- package-lock.json and vscode/package-lock.json are in sync, and zed/Cargo.lock when it is tracked
+# version control [./package.json][3]
+- apply version 0.13.0 to package.json, vscode/package.json and zed/Cargo.toml
+  - %vscodeManifest [./vscode/package.json][5] // keep the extension version aligned
+  - %zedManifest [./zed/Cargo.toml][3] // the version of the zed crate, the file name is Cargo.toml, spec.human writes it in lower case
+  - %zedExtension [./zed/extension.toml][4] // align the extension manifest with the crate, see assumption 49
+  - %pluginManifest [./.claude-plugin/plugin.json][4] // align the Claude plugin version with the package, see assumption 53
+- keep package-lock.json, vscode/package-lock.json and tracked zed/Cargo.lock aligned with the target version
 - bump the version before publishing the npm package or the .vsix
 
 # npm package for cli [./package.json][1]
@@ -84,7 +85,7 @@ $Data [./src/types.ts][1]
   - header // no leading -, starts with a prefix
   - child // starts with - after optional indent
   - blank
-- in a *.bot a prefix variable header must include a pointer, e.g `$Token [./src/types.ts][15]`
+- in a *.bot a prefix variable header must include a pointer, e.g `$Token [./src/types.ts][16]`
   - the pointer is two words glued together, [path][line], so it needs no new token
 
 $Structure [./src/parser.ts][6]
@@ -106,8 +107,8 @@ $PrefixVariable [./src/types.ts][66]
 - only one prefix variable per line
 - in *.bot, every prefix variable definition must have a code pointer on the same line e.g. "@Service [./example.ts][16]"
   - a pointer is the glued word [path][line], see $Data; applies to every prefix variable header and % child line of a *.bot
-  - %pointerAt jumps from the header or % line to that code line [./src/definition.ts][232] // in @GoToDefinition
-  - broken-pointer in @Linter checks that a header pointer resolves [./src/linter.ts][142]
+  - %pointerAt jumps from the header or % line to that code line [./src/definition.ts][242] // in @GoToDefinition
+  - broken-pointer in @Linter checks that a header pointer resolves [./src/linter.ts][149]
   - a pointer on a separate line does not satisfy the definition
 - support postfix brackets for additional parameter details e.g %method(arg=A)
   - the brackets follow the name, glued, and carry parameter detail only; the name is what is before the `(`, so `%method(arg=A)` is the method `method`
@@ -142,10 +143,10 @@ $Token [./src/types.ts][16]
 - dash // -
   - bullet if first on the line, else a - token
 - "import"
-  - "import module.human as @<alias>" // the @ is required, a bare alias is plain text
+  - "import module.human as @<alias>" // as @alias is required
     - as @<alias> gives the imported spec a local name; its definitions are then referenced as "@alias.api_service"
     - the alias is the word after as, an @ followed by one word of letters, digits and underscore, no `.` in it
-    - an import with no as @<alias> stays the plain form, every definition counts as defined here unqualified
+    - a missing or malformed alias reports invalid-import and exposes no names
   - "@alias.api_service" // refers to `@api_service` of module.human, the alias is a qualifier that calls its service
     - tokenized as the prefix @, the word alias and the glued word .api_service, so go-to-definition and autocomplete can tell the two parts apart
   - "@alias.$Name" // a `$` or `?` name of module.human, the prefix after the dot picks the kind, no prefix means @
@@ -153,11 +154,11 @@ $Token [./src/types.ts][16]
     - "@alias.$Structure" refers to `$Structure` of module.human, "@alias.?Parsed" to `?Parsed`, "@alias.Api" to `@Api`
     - # is not accepted after the dot, a requirement statement is not a name
   - @<alias> // an @ definition made by the import line, see @Linter
-  - import is a keyword token, only when it is the first word of a line, either bare or after a bullet, e.g `import backend.human` or `- import backend.human`
+  - import is a keyword token, only when it is the first word of a line, either bare or after a bullet, e.g `import backend.human as @<alias>` or `- import backend.human as @<alias>`
   - the next word is the file name, one file per line, resolved under the spec/ folder; a missing .human extension is not added
   - anywhere else on a line, or inside a comment_sentence, import is an ordinary word
-  - a bare import line is exempt from no-prefix and consecutive-header, so it can start a line with no prefix
-  - meaning: every $ @ ? or # definition of the named spec counts as defined in this file, see @Linter and go-to-definition
+  - a standalone import declaration is exempt from no-prefix and consecutive-header, so it can start a line with no prefix
+  - only service, entity and state headers are available through the alias, see @Linter
 - word // can represent methods or a defined behavior or just a sentence, semantically driven
   - any other run of non-space characters e.g *.human, tokenize
   - a // is a comment only when it starts a space-separated run
@@ -204,10 +205,12 @@ $Node [./src/types.ts][30]
 - parse(tokens) returns ?Parsed
 - method signatures
   - %tokenize(text: string): Tokens [./src/tokenizer.ts][8]
-    - input is the whole file text, lf or crlf, blank lines are skipped
+    - ?Data holds the whole file text before tokenization. Accept LF or CRLF and skip blank lines.
     - emits every $Token of a line in source order with line 1-based, col 0-based, length and the line indent
-    - a // starts a comment_sentence only when it begins a space-separated run, an import is marked only as the first word of a line with exactly one file name
+    - a // starts a comment_sentence only when it begins a space-separated run, an import is marked only as the first word of a line with exactly one file name and a required alias
     - never throws, unknown text becomes word tokens
+  - %markImport(line: Token[]): void [./src/tokenizer.ts][84] // mark the first word after an optional bullet when the path and as @Alias are complete
+    - allow an optional trailing comment and reject wildcards
   - %parse(tokens: Tokens): Parsed [./src/parser.ts][16]
     - groups tokens into one $Node per line and links parent and children by indent depth, 2 spaces per level
     - a child with no header above it stays at root, bad indentation is kept in the tree for @Linter to report
@@ -229,10 +232,13 @@ $Node [./src/types.ts][30]
 - definition = a header whose first token is $ ? or @ plus a name
 - reference = $ ? or @ plus a name anywhere outside a comment, names are case-sensitive and per prefix, so "$Data" and "?Data" are different names
 - the file path selects the rules specific to *.human or *.bot
-- import <file>.human imports all relevant definitions
-  - import <file>.human as @<alias> imports them under the alias, references must be "@alias.name", see "qualified imports" below
-  - every $ @ ? # definition of the imported spec counts as defined here, so undefined-reference does not fire on it
-  - imported definitions are never reported as unused-definition, and a local definition with the same name wins, not a duplicate-definition
+- "import <file>.human as @<alias>" requires a unique alias on standalone and child lines in both formats
+  - .bot accepts both carried .human imports and explicit "import <file>.bot as @<alias>" declarations
+  - during regen keep the original path and extension, alias and qualified uses of each retained import
+    - preserve valid same-line pointers on definitions and refresh their line numbers when the implementation moves
+    - keep implementation pointers off import declarations
+  - invalid-import is an error if the alias is missing or malformed
+  - only local headers are exposed through the alias, unqualified references resolve locally
   - imports are one level only, the imported spec's own imports are not followed, so there are no cycles
   - qualified imports
     - a reference "@alias.api_service", with its prefix, counts as defined when the imported spec defines `@api_service`
@@ -240,11 +246,11 @@ $Node [./src/types.ts][30]
     - the key looked up in the imported spec is that prefix + name, so `$Name` never matches `@Name`
     - the alias is an @ definition made by the import line, so a bare `@alias` anywhere also counts as a reference to it
     - an alias that no "@alias.name" reference uses is an unused-definition warning, reported on the alias in the import line
-    - a qualified reference to a name the imported spec does not define is an undefined-reference
-    - a reference to an alias that no import declares is an undefined-reference
-    - the definitions of an aliased import are not defined unqualified, `@api_service` alone is an undefined-reference unless defined locally or by a plain import
+    - a missing member reports undefined-reference with the file, alias and expected header
+    - an unknown alias reports undefined-reference with the alias name
+    - the definitions of an aliased import are not defined unqualified, `@api_service` alone is an undefined-reference unless defined locally
     - two imports with the same alias, or an alias equal to a local @ header name, is a duplicate-definition on the second
-    - `import a.human as be` without the @ is plain text, not an import, so it reports nothing as an import
+    - `import a.human as be` without the @ reports invalid-import
 - file info, when the caller has it = path, whether the sibling exists, and a way to count lines of a pointed file, so the linter itself stays free of fs
 - rules
   - no-prefix // error: header line with no - and no prefix e.g `Parser`
@@ -253,26 +259,27 @@ $Node [./src/types.ts][30]
   - indent-jump // error: child deeper than parent depth + 1
   - repeated-bullet // error: a dash token followed by other content after the child marker; use indentation for nesting
   - consecutive-header // error: a prefix header followed by another prefix header with no child line between them; blank lines do not count
-  - undefined-reference // error: reference with no definition in this file or in an imported spec e.g $Nodee
+  - undefined-reference // error: unqualified name missing locally, unknown alias or missing member of the selected import
   - duplicate-definition // error: same prefix + name defined twice, reported on the second
   - dangling-operator // error: an operator missing a left or right operand
   - unused-definition // warning: defined but never referenced
   - missing-robot // warning: x.human has no sibling x.bot, only when the caller passes file info
   - missing-human // warning: x.bot has no sibling x.human, only when the caller passes file info
-  - unresolved-import // error: an import line whose file is missing, or has no file name, only when the caller passes file info
-  - missing-pointer is a warning when a *.bot prefix variable definition has no code pointer on the same line [./src/linter.ts][137]
+  - invalid-import // error when the required as @Alias is missing or malformed, even without a file resolver
+  - unresolved-import // error when a declared path cannot be resolved with the supplied file resolver
+  - missing-pointer is a warning when a *.bot prefix variable definition has no code pointer on the same line [./src/linter.ts][144]
     - warn once on the prefix token of each @, $, ? or # header and each named % child definition
-    - a % child definition starts with % immediately followed by its name, including names with postfix parameters [./src/linter.ts][131]
+    - a % child definition starts with % immediately followed by its name, including names with postfix parameters [./src/linter.ts][138]
     - skip references, comments, imports, plain child lines and a standalone % in a list
     - the file path must identify a *.bot, even when no project root or lineCount is available
-    - use %pointerOf on the definition line [./src/definition.ts][117]
+    - use %pointerOf on the definition line [./src/definition.ts][118]
     - a well-formed pointer satisfies this rule even if its target is missing
   - broken-pointer // warning: a *.bot header whose [path][line] points to a missing file, or a line past the end of it
     - [path] is relative to the nearest folder that holds .git, found by walking up from the spec file
     - when no .git is found, [path] is relative to the parent of the spec/ folder
-    - check header targets only when lineCount is available [./src/linter.ts][140]
+    - check header targets only when lineCount is available [./src/linter.ts][147]
   - edit-marker // warning in *.human: a pending "//edit" the agent has not applied yet; error in *.bot: "//edit" is only written in *.human
-    - reported on the comment token that carries the edit flag [./src/linter.ts][116], over the 6 characters of "//edit"
+    - reported on the comment token that carries the edit flag [./src/linter.ts][127], over the 6 characters of "//edit"
     - the file kind comes from the file info path; without file info the line is read as *.human and reported as a warning, see assumption 56
 - not flagged
   - a bare $ @ ? with no name e.g `- $` in $Token
@@ -282,47 +289,57 @@ $Node [./src/types.ts][30]
   - a line that is only one operator, e.g under $Token, it is a listing
   - quoted text like `"$Name"`, it is a word
 
-@GoToDefinition [./src/definition.ts][139]
+@GoToDefinition [./src/definition.ts][140]
 - (?Parsed, position) -> find token -> definition location
 - (?Parsed, name) -> definition location
 - name = prefix + name, e.g $Token
 - method signatures
-  - %collectSymbols(parsed: Parsed): SymbolRef[] [./src/definition.ts][14] // shared definition and reference scan, also used by @Linter
+  - %collectSymbols(parsed: Parsed, includeAliases = true): SymbolRef[] [./src/definition.ts][14] // shared definition and reference scan, also used by @Linter
     - returns one SymbolRef per attached $ @ ? prefix and name, with key, location and isDefinition
-    - isDefinition is true only when the symbol is the first token of a header
-  - %findDefinition(parsed: Parsed, key: string): Location | undefined [./src/definition.ts][77] // by name, key = prefix + name
+    - headers and declared aliases are definitions. Omit aliases when scanning an imported file so nested aliases stay private.
+  - %importOf(node: Node): ImportRef | undefined [./src/definition.ts][58] // return the path, required alias and their source tokens for a valid declaration
+  - %importsOf(parsed: Parsed): ImportRef[] [./src/definition.ts][67] // collect standalone and child declarations in source order
+  - %specDirFor(filePath: string): string [./src/files.ts][74] // use the nearest spec directory or the current file's directory
+  - %importPathFor(filePath: string, name: string): string | undefined [./src/files.ts][83] // resolve an existing file within that directory
+  - %importResolver(filePath: string): Resolver [./src/files.ts][89] // parse the named file without following its imports
+  - %findDefinition(parsed: Parsed, key: string): Location | undefined [./src/definition.ts][78] // by name, key = prefix + name
     - a key starting with # matches the full requirement text, otherwise the first definition with that key wins
     - returns none when there is no such definition
-  - %definitionAt(parsed: Parsed, line: number, col: number, robot?: Parsed): Location | undefined [./src/definition.ts][139] // by position, in a *.human also a % child line to the same % child line in the robot
+  - %definitionByName(parsed: Parsed, name: string, resolveImport: Resolver): Location | undefined [./src/definition.ts][179] // split qualified CLI names into alias and member key
+  - %resolveSymbol(parsed: Parsed, key: string, qualifier?: string, resolveImport?: Resolver): Location | undefined [./src/definition.ts][189] // shared by name and cursor lookups
+    - unqualified keys search the current file only
+    - qualified keys search only the selected file's own headers and return its path with the location
+  - %definitionAt(parsed: Parsed, line: number, col: number, robot?: Parsed, resolveImport?: Resolver): Location | undefined [./src/definition.ts][140] // by position, in a *.human also a % child line to the same % child line in the robot
     - order of checks: import file name, % child line, # header, then $ @ ? symbol
-    - a definition header or % child goes to the robot when it is passed and has the match, a reference goes to its .human header, an unresolved reference tries the imported specs
+    - a definition header or % child goes to the robot when it is passed and has the match, references use the same local or qualified lookup as the CLI
     - the cursor in a comment returns none, the function does no file reading
-  - %importAt(parsed: Parsed, line: number, col: number): string | undefined [./src/definition.ts][71] // on the file name of an import line, returns that file name so the caller opens it at line 1; the cursor on the alias after as does the same
-    - returns none when the cursor is not on an import file name
-  - %pointerAt(parsed: Parsed, line: number, col: number): Pointer | undefined [./src/definition.ts][232] // in a *.bot, header or % line to its [path][line]
+  - %importAt(parsed: Parsed, line: number, col: number): string | undefined [./src/definition.ts][72] // on the file name of an import line, returns that file name so the caller opens it at line 1; the cursor on the alias after as does the same
+    - returns none outside the import path and alias declaration
+  - %pointerAt(parsed: Parsed, line: number, col: number): Pointer | undefined [./src/definition.ts][242] // in a *.bot, header or % line to its [path][line]
     - the cursor must be on the % or its name for a % line, or on the definition name for a header
     - returns none when the line has no pointer, the caller checks that the file exists
-  - %parsePointer(token: Token): Pointer | undefined [./src/definition.ts][111] // parse the glued [path][line] word without reading the file
-  - %pointerOf(node: Node): Pointer | undefined [./src/definition.ts][117] // find the first pointer in a header or % child line
+  - %parsePointer(token: Token): Pointer | undefined [./src/definition.ts][112] // parse the glued [path][line] word without reading the file
+  - %pointerOf(node: Node): Pointer | undefined [./src/definition.ts][118] // find the first pointer in a header or % child line
     - returns the first token of the line that parses as [path][line], none if there is none
-  - %methodAt(parsed: Parsed, line: number, col: number) [./src/definition.ts][195] // private helper of definitionAt for the % child rule
+  - %methodAt(parsed: Parsed, line: number, col: number) [./src/definition.ts][205] // private helper of definitionAt for the % child rule
     - the cursor must be on the % or on the name glued to it, returns the node, the name and the location
-  - %methodName(word: string): string [./src/definition.ts][189] // strips the postfix brackets, `list(limit = 20)` -> `list`, used by methodAt and robotMethod so a % matches by name only
-  - %headerKey(node: Node): string | undefined [./src/definition.ts][205] // private helper, prefix + name or # + requirement text of a header
-  - %robotMethod(parsed: Parsed, node: Node, robot: Parsed, name: string): Location | undefined [./src/definition.ts][214] // private helper, finds the same %name under the same top-level header in the robot, any pointer is ignored
+  - %methodName(word: string): string [./src/definition.ts][199] // strips the postfix brackets, `list(limit = 20)` -> `list`, used by methodAt and robotMethod so a % matches by name only
+  - %headerKey(node: Node): string | undefined [./src/definition.ts][215] // private helper, prefix + name or # + requirement text of a header
+  - %robotMethod(parsed: Parsed, node: Node, robot: Parsed, name: string): Location | undefined [./src/definition.ts][224] // private helper, finds the same %name under the same top-level header in the robot, any pointer is ignored
 - found: returns line, col, length of the defining header
 - not found, or token is not an $ ? @ reference or an eligible header: returns none
 - parentheses around a prefixed symbol do not block navigation, e.g "(@Parser)" and "(?Parsed)" resolve on the symbol
 - duplicates: first definition wins, @Linter reports the rest
 - cursor in a comment returns none
-- scope is one *.human file plus its sibling *.bot, plus the files named by its import lines, no other files
+- scope is the current file, its sibling for implementation navigation and its direct imports for qualified references
+- in both formats the alias portion points to its declaration and the member portion points to its header in the exact file named by that declaration
 - in a *.human
   - a reference goes to its .human header
   - a reference to an imported name goes to its header in the imported file
   - a qualified reference "@alias.name", "@alias.$Name" or "@alias.?Name" goes to the matching header in the file imported as alias, when the cursor is on the dot part
   - the cursor on the `@alias` part of "@alias.name", or on a bare @<alias> reference, goes to the import line that defines the alias
   - cursor on the alias after as, or on the file name, goes to the imported file at line 1
-  - import file.human, with the cursor on the file name, goes to the target file at line 1
+  - "import file.human as @<alias>", with the cursor on the file name, goes to the target file at line 1
   - if the target file is missing, stays on the import line
   - cursor on a definition header of $ @ ? or # goes to the matching header in x.bot
   - # headers match by their full requirement text after #, excluding a trailing [path][line] pointer in x.bot
@@ -402,7 +419,7 @@ $Node [./src/types.ts][30]
 
 @CLI [./src/cli.ts][29]
 - version -> show version number
-- cli def supports both name form and position form
+- cli def resolves qualified references by name and by cursor position
 - @LSP // onlyhuman lsp runs the language server over stdio
 - @GoToDefinition
 - @Linter
@@ -410,20 +427,20 @@ $Node [./src/types.ts][30]
 - method signatures
   - %main(argv: string[]): number [./src/cli.ts][38] // dispatch lint, def, --version and skill init, returns the exit code, prints the usage and returns 2 on a bad command
   - %load(file: string): Parsed [./src/cli.ts][34] // read the file as utf-8 and parseText it
-  - %notFound(what: string): number [./src/cli.ts][117] // print "no definition for <what>" to stderr and return 1
+  - %notFound(what: string): number [./src/cli.ts][118] // print "no definition for <what>" to stderr and return 1
 - onlyhuman --version // also -v
   - %version [./src/cli.ts][29] // prints the version of the installed onlyhuman package and returns 0
     - the number is the version field of the package's own package.json, found from the running file, so src/cli.ts and dist/cli.js both read ../package.json
-    - prints only the number, e.g. 0.12.0, one line on stdout, no prefix
+    - prints only the number, e.g. 0.13.0, one line on stdout, no prefix
     - only the flags --version and -v, there is no `version` command; the flag must be the only argument, anything else prints the usage and returns 2
     - package.json is already shipped in an npm package, so no files entry is needed
 - onlyhuman lsp
-  - %lsp [./src/cli.ts][123] // runs the @LSP server over stdio, so an editor can start `onlyhuman lsp` instead of a path into this repo
+  - %lsp [./src/cli.ts][124] // runs the @LSP server over stdio, so an editor can start `onlyhuman lsp` instead of a path into this repo
     - the command takes no arguments, more than one prints the usage and returns 2
     - it stays running until the client sends exit, the exit code is the server's
     - the server code is src/lsp/server.ts, the same one the vscode client starts, see @LSP
 - onlyhuman skill init
-  - %skillInit [./src/cli.ts][32] // parse the command and call initSkill
+  - %skillInit [./src/cli.ts][50] // parse the command and call initSkill
     - at most one directory argument, more than one prints the usage and returns 2
     - an initSkill error is printed to stderr and returns 1, success prints "created <path>" and returns 0
   - copy the library skill file as is to skills/onlyhuman/SKILL.md under the given directory
@@ -436,7 +453,8 @@ $Node [./src/types.ts][30]
   - exit 1 if any error, else 0, warnings do not fail
   - accepts *.human and *.bot
 - onlyhuman def <name> <file>
-  - prints file:line:col of the definition
+  - print file:line:col of the definition, including the imported file for qualified names
+  - when two files define "@Storage", resolve "@File.Storage" and "@DB.Storage" independently by alias
 - onlyhuman def <file>:<line>:<col>
   - same, from a cursor position
   - exit 1 if not found
@@ -458,24 +476,24 @@ $Node [./src/types.ts][30]
 // 10. consecutive-header applies only to prefix headers (@ ? $ #); comment headers are not counted, and a final header with no child is not flagged unless a separate empty-header rule is added
 // 11. the example '(?Parser)' is read as a state name; ?Parser is undefined in this spec, so the example covers recognition inside parentheses, not a successful lookup
 // 12. only parentheses are treated as ignored punctuation; other punctuation such as commas remains a separate word
-// 13. "*.human" in the import line is read as a placeholder for a spec file name such as backend.human, resolved under spec/, not a glob; "import all" means every $ @ ? # header of that file
+// 13. "*.human" in the import line is read as a placeholder for a spec file name such as backend.human, resolved under spec/, not a glob
 // 14. "starts in a new line" is read as: import is the first word of its own line, one file per line; it may be bare (no prefix, exempt from no-prefix) or a child line after a bullet
-// 15. "relevant definitions" is read as all definitions of the imported spec; unused-definition is not applied to imported names
+// 15. "relevant definitions" is read as the service, entity and state headers of the imported spec; unused-definition is not applied to imported names
 // 16. the human did not say what happens when the file is missing, so unresolved-import is added as an error, only when file info is passed
 // 17. imports are one level only, also for an aliased import, so no cycle rule is needed; transitive imports and cycle detection are left out
-// 18. a local definition with the same name as an imported one wins and is not reported as a duplicate
-// 19. go-to-definition on a reference to an imported name jumps to the imported file; the human only wrote "import file.human, goes to the target file", so this is an extension
+// 18. local and qualified names have separate scopes
+// 19. go-to-definition on a reference to an imported name jumps to the imported file; the import path selects the exact file even when a sibling exists
 // 20. a % child line in a *.human is matched to a % child of the same name under the same parent header in the *.bot, not globally, since one name can appear under several headers
 // 21. when the *.bot has no matching % child or header, go-to-definition stays on the .human line
 // 22. % stays a child-line token only, never a header, so the linter and PREFIXES are unchanged
 // 23. the fs helpers in src/files.ts are shared by @LSP and @CLI but belong to no service in spec.human, so they are not listed as service methods
 // 24. the vscode deployment section and @Highlighter live in vscode.human and vscode.bot, not here; the layout list under #implementation still names the vscode/ files, since spec.human still says the implementation lives in those paths; "work on *.bot as well as *.human" covers @Linter and @GoToDefinition only
-// 25. the human wrote the alias as `as @<alias>` and the @ is required; `as be` without the @ is plain text, not an import
+// 25. the human wrote the alias as `as @<alias>` and the @ is required; `as be` without the @ reports invalid-import
 // 26. "an alias is a qualifier that calls its service" is read as: a name of the imported spec is called as "@alias.name", e.g "@alias.api_service" calls `@api_service`
 // 27. an aliased import does not also import names unqualified; they are only reachable as "@alias.name"
 // 28. @<alias> is an @ definition made by the import line, not a header, so it is checked for unused-definition and duplicate-definition, and a bare @alias counts as a reference to it; a bare @alias that nothing defines is an undefined-reference
 // 29. an unknown alias, a missing name under an alias, and a duplicate alias use the existing undefined-reference and duplicate-definition rules, no new rule was added
-// 30. an alias is @ plus one word of letters, digits and underscore; `import a.human as @` with no word, a dotted alias or extra words is plain text
+// 30. an alias is @ plus one word of letters, digits and underscore; `import a.human as @` with no word, a dotted alias or extra words reports invalid-import
 // 31. @<alias> gets its own TextMate scope variable.other.alias.human after as and in "@alias.name"; the human said "different color", the editor theme still maps the scope to a color
 // 32. the cursor on the .name part of "@alias.name" goes to the name in the imported file, on the @alias part it goes to the import line; spec.human lists both lines without saying which part of the text each is for
 // 33. "the prefix after the dot picks the kind, no prefix means @" is read as: "@alias.$Name" is `$Name`, "@alias.?Name" is `?Name`, "@alias.Name" is `@Name`; a # or an @ after the dot is plain text; a $ or ? name reached through an alias gets the same checks as an @ name and counts as a use of the alias
@@ -494,7 +512,7 @@ $Node [./src/types.ts][30]
 // 46. `onlyhuman lsp` is implemented at the end of src/cli.ts, before the main call, because the server loads on import; it adds --stdio when the client did not pass it, and extra arguments print the usage and return 2
 // 47. the existing npm script "lsp" (node src/lsp/server.ts --stdio) stays for local development
 // 48. the %lsp pointer is the lsp branch in src/cli.ts, not %main, since it runs outside main; zed work is in zed.bot
-// 49. spec.human says version 0.12.0 and lists zed/cargo.toml, read as zed/Cargo.toml, the file on disk (macOS is case-insensitive, other systems are not); zed/extension.toml also carries a version and Zed reads that one, so it is bumped with it, say so if it should stay behind
+// 49. spec.human says version 0.13.0 and lists zed/cargo.toml, read as zed/Cargo.toml, the file on disk (macOS is case-insensitive, other systems are not); zed/extension.toml also carries a version and Zed reads that one, so it is bumped with it, say so if it should stay behind
 // 50. approved: 0.10.0 is applied to package.json, vscode/package.json, zed/Cargo.toml, zed/extension.toml and .claude-plugin/plugin.json, plus the package's own version lines in package-lock.json, vscode/package-lock.json and zed/Cargo.lock; other version strings in the lockfiles are dependencies and were left; dist/ and the .vsix were not rebuilt, so `node dist/cli.js --version` still prints 0.9.0 until `npm run build:cli`; vscode.bot and zed.bot still say 0.9.0 until they are regenerated
 // 51. "version -> show version number" is read as a flow to the flags `onlyhuman --version` and `-v`, there is no `version` command; the number is read from the package's package.json at run time, so a bump needs no code edit; an extra argument prints the usage and returns 2
 // 52. the skill path is skills/onlyhuman/SKILL.md both in the library and in a user project, mirroring the plugin layout; an older <dir>/onlyhuman/SKILL.md is left in place and not migrated, so a project can hold both

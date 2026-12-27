@@ -24,6 +24,7 @@ export function lint(parsed: Parsed, options: LintOptions = {}): Diagnostic[] {
   const add = (rule: string, severity: Severity, t: { line: number; col: number; length: number }, message: string) =>
     out.push({ rule, severity, line: t.line, col: t.col, length: t.length, message })
 
+  const invalidImportLines = new Set<number>()
   for (const node of parsed.nodes) {
     const first = node.tokens[0]
     const span = { line: node.line, col: 0, length: Math.max(first.col + first.length, 1) }
@@ -34,7 +35,15 @@ export function lint(parsed: Parsed, options: LintOptions = {}): Diagnostic[] {
       add('indent-jump', 'error', span, `indented ${node.depth - node.parent.depth} levels under its parent, expected 1`)
     }
 
-    if (node.kind === 'header') {
+    // Valid declarations already have an import token. Diagnose incomplete ones even on child lines.
+    const [keyword, file, next] = first.kind === 'bullet' ? node.tokens.slice(1) : node.tokens
+    const invalidImport = keyword?.kind === 'word' && keyword.text === 'import' &&
+      file?.kind === 'word' && !file.text.includes('*') &&
+      (!next || next.kind === 'comment' || next.text === 'as' || next.text === '@')
+    if (invalidImport) {
+      invalidImportLines.add(node.line)
+      add('invalid-import', 'error', file, `expected import ${file.text} as @Alias`)
+    } else if (node.kind === 'header') {
       const ok = (first.kind === 'prefix' && PREFIXES.includes(first.text)) || first.kind === 'comment' || first.kind === 'import'
       if (!ok) add('no-prefix', 'error', first, 'line has no - and no prefix (@ $ ? # //)')
     } else if (!node.parent) {
@@ -65,19 +74,16 @@ export function lint(parsed: Parsed, options: LintOptions = {}): Diagnostic[] {
     childSincePrevious = false
   }
 
-  // every definition of a plain imported spec counts as defined here, those of an aliased import only as alias.name
-  const imported = new Set<string>()
-  const aliased = new Map<string, Set<string>>()
+  const aliased = new Map<string, { name: string; keys: Set<string> }>()
   for (const ref of importsOf(parsed)) {
     const spec = options.file?.resolveImport?.(ref.name)
     if (options.file?.resolveImport && !spec) add('unresolved-import', 'error', ref.token, `${ref.name} does not exist`)
     const keys = new Set<string>()
-    for (const s of spec ? collectSymbols(spec) : []) if (s.isDefinition) keys.add(s.key)
-    if (!ref.alias) keys.forEach((k) => imported.add(k))
-    else if (!aliased.has(ref.alias)) aliased.set(ref.alias, keys) // a repeated alias is a duplicate-definition of @alias below
+    for (const s of spec ? collectSymbols(spec, false) : []) if (s.isDefinition) keys.add(s.key)
+    if (!aliased.has(ref.alias)) aliased.set(ref.alias, { name: ref.name, keys }) // a repeated alias is a duplicate-definition of @alias below
   }
 
-  const symbols = collectSymbols(parsed)
+  const symbols = collectSymbols(parsed).filter((s) => !invalidImportLines.has(s.location.line))
   const defs = new Map<string, number>()
   const referenced = new Set<string>()
   for (const s of symbols) {
@@ -85,16 +91,17 @@ export function lint(parsed: Parsed, options: LintOptions = {}): Diagnostic[] {
       defs.set(s.key, (defs.get(s.key) ?? 0) + 1)
       if (defs.get(s.key)! > 1) add('duplicate-definition', 'error', s.location, `${s.key} is already defined`)
     } else if (s.qualifier) {
-      referenced.add('@' + s.qualifier) // @alias.name uses the alias
+      if (aliased.has(s.qualifier)) referenced.add('@' + s.qualifier) // @alias.name uses the alias
     } else {
       referenced.add(s.key)
     }
   }
   for (const s of symbols) {
     if (s.qualifier) {
-      const keys = aliased.get(s.qualifier)
-      if (!keys?.has(s.key)) add('undefined-reference', 'error', s.location, `@${s.qualifier}.${s.key[0] === '@' ? '' : s.key[0]}${s.key.slice(1)} is not defined`)
-    } else if (!s.isDefinition && !defs.has(s.key) && !imported.has(s.key)) {
+      const ref = aliased.get(s.qualifier)
+      if (!ref) add('undefined-reference', 'error', s.location, `unknown import alias @${s.qualifier}`)
+      else if (!ref.keys.has(s.key)) add('undefined-reference', 'error', s.location, `${ref.name} imported as @${s.qualifier} does not define ${s.key}`)
+    } else if (!s.isDefinition && !defs.has(s.key)) {
       add('undefined-reference', 'error', s.location, `${s.key} is not defined`)
     }
   }

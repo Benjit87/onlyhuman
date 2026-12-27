@@ -47,10 +47,11 @@ description: "Write, review and maintain onlyhuman specs, a descriptive language
   - valid: `#1` then `- detail` then `#2`
 
 # .human definition
-- `import <file>.human` on its own line, bare or as a child (`- import <file>.human`), imports every @,?,$ definition of that spec under spec/
-  - exactly one file name after import, no `*`; anything else on the line means it is plain text, not an import
+- Every import requires `as @Alias`. Write `import storage/file.human as @File` on its own line or as a child with a leading `- `. Paths are relative to spec/.
+  - use `@File.Storage` for service `@Storage`, `@File.$Record` for entity `$Record` and `@File.?Ready` for state `?Ready`. Aliased definitions are only available through that alias.
+  - use one file name without wildcards, followed by the required alias and an optional comment
   - one level only, the imported spec's own imports are not followed
-  - a local definition with the same name wins
+  - unqualified names resolve locally only
   - % should not be imported
 - `//edit` is a reserved comment; placed beside an entity, it asks the agent to help edit the spec for that entity
   - e.g. `$Order //edit add a cancelled state`
@@ -61,7 +62,8 @@ description: "Write, review and maintain onlyhuman specs, a descriptive language
 - *.bot is a detailed, concise version of *.human for the human to review
 - implementation follows the semantic meaning of the human-written tokens
 - carry every variable prefix and symbol from *.human into *.bot
-- For each prefix variable, append its relative pointer to the implementing code line on the same line as the definition, e.g. `@Service [./example.ts][16]`.
+- On `regen`, preserve import paths, aliases, qualified references and valid implementation pointers on their definitions. Keep .human targets as written. Retain explicit .bot imports such as `import storage/indexeddb.bot as @DB` and their qualified uses when still applicable. Both standalone and child imports work in .bot.
+- Keep import lines free of implementation pointers. For each prefix variable, append its relative pointer to the implementing code line on the same line as the definition, e.g. `@Service [./example.ts][16]`.
   - the path is relative to the nearest folder containing .git; if none, the parent of the spec/ folder
   - refresh line numbers on the next `regen` after coding
 - list assumptions at the end of *.bot when *.human leaves something open

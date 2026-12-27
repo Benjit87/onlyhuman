@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { relative } from 'node:path'
-import { definitionAt, findDefinition, pointerAt } from './definition.ts'
+import { definitionAt, definitionByName, pointerAt } from './definition.ts'
 import {
   importPathFor,
   importResolver,
@@ -80,9 +80,10 @@ function main(argv: string[]): number {
 
   if (cmd === 'def' && rest.length === 2) {
     const [name, file] = rest
-    const loc = findDefinition(load(file), name)
+    const loc = definitionByName(load(file), name, importResolver(file))
     if (!loc) return notFound(name)
-    console.log(`${file}:${loc.line}:${loc.col + 1}`)
+    const where = loc.importFile ? relative(process.cwd(), importPathFor(file, loc.importFile)!) : file
+    console.log(`${where}:${loc.line}:${loc.col + 1}`)
     return 0
   }
 

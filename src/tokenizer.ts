@@ -80,9 +80,7 @@ export function tokenize(text: string): Tokens {
   return tokens
 }
 
-// `import x.human` or `import x.human as @alias` as the first words of a line: import + exactly one file name (no *)
-// + optional `as` and one @alias (the @ is required) + optional comment.
-// Anything else, e.g. `import all the things` or `import *.human`, is plain words describing an import.
+// Standalone or child declaration: import <file> as @Alias, optionally followed by a comment.
 function markImport(line: Token[]) {
   const [keyword, file, ...rest] = line[0]?.kind === 'bullet' ? line.slice(1) : line
   if (keyword?.kind !== 'word' || keyword.text !== 'import') return
@@ -91,5 +89,5 @@ function markImport(line: Token[]) {
   const aliased =
     as?.kind === 'word' && as.text === 'as' && at?.kind === 'prefix' && at.text === '@' &&
     alias?.kind === 'word' && alias.col === at.col + 1 && ALIAS_RE.test(alias.text)
-  if ((aliased ? tail : rest).every((t) => t.kind === 'comment' || t.kind === 'comment_sentence')) keyword.kind = 'import'
+  if (aliased && tail.every((t) => t.kind === 'comment' || t.kind === 'comment_sentence')) keyword.kind = 'import'
 }

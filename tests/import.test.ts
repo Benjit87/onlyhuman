@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -16,9 +18,9 @@ const resolve = (name: string) => (name === 'backend.human' ? backend : undefine
 const run = (text: string, withFile = true) =>
   lint(parseText(text), withFile ? { file: { path: 'f.human', siblingExists: true, resolveImport: resolve } } : {}).map((d) => d.rule).sort()
 
-test('tokenizer: import is a keyword only with exactly one file name', () => {
-  assert.deepEqual(kinds('import a.human'), ['import:import', 'word:a.human'])
-  assert.deepEqual(kinds('- import a.human // why'), ['bullet:-', 'import:import', 'word:a.human', 'comment://', 'comment_sentence:why'])
+test('tokenizer: imports without aliases are not declarations', () => {
+  assert.deepEqual(kinds('import a.human'), ['word:import', 'word:a.human'])
+  assert.deepEqual(kinds('- import a.human // why'), ['bullet:-', 'word:import', 'word:a.human', 'comment://', 'comment_sentence:why'])
   assert.deepEqual(kinds('- import *.human import all'), ['bullet:-', 'word:import', 'word:*.human', 'word:import', 'word:all'])
   assert.deepEqual(kinds('- import file.human , goes there'), ['bullet:-', 'word:import', 'word:file.human', 'word:,', 'word:goes', 'word:there'])
   assert.deepEqual(kinds('- "import"'), ['bullet:-', 'word:"import"'])
@@ -26,35 +28,37 @@ test('tokenizer: import is a keyword only with exactly one file name', () => {
   assert.deepEqual(kinds('- import'), ['bullet:-', 'word:import'])
 })
 
-test('linter: imported definitions count as defined, a bare import line needs no prefix', () => {
-  assert.deepEqual(run('import backend.human\n@Page\n- @Api GET -> $Order\n'), ['unused-definition'])
-  assert.deepEqual(run('@Page\n- import backend.human\n- @Api -> $Order\n'), ['unused-definition'])
-  assert.deepEqual(run('@Page\n- @Api\n'), ['undefined-reference', 'unused-definition']) // no import
-  assert.deepEqual(run('@Page\n- import backend.human\n- ?Nope\n'), ['undefined-reference', 'unused-definition'])
-  assert.deepEqual(run('@Page\n- import backend.human\n- @Api\n', false), ['undefined-reference', 'unused-definition']) // no file info
+test('missing or malformed aliases are errors and expose no names in either format', () => {
+  for (const path of ['page.human', 'page.bot']) {
+    for (const prefix of ['', '@Page\n- ']) {
+      for (const suffix of ['', ' // why', ' as', ' as be', ' as @', ' @be']) {
+        const parsed = parseText(prefix + 'import backend.human' + suffix + '\n@Local\n- @Api')
+        const errors = lint(parsed, { file: { path, siblingExists: true, resolveImport: resolve } })
+          .filter((d) => d.severity === 'error')
+        assert.deepEqual(errors.map((d) => d.rule), ['invalid-import', 'undefined-reference'])
+        assert.match(errors[0].message, /as @Alias/)
+        assert.equal(definitionAt(parsed, prefix ? 4 : 3, 3, undefined, resolve), undefined)
+      }
+    }
+  }
 })
 
-test('linter: unresolved-import, local definition wins, imports are one level', () => {
-  assert.deepEqual(run('@Page\n- import nope.human\n- x\n'), ['unresolved-import', 'unused-definition'])
-  assert.deepEqual(run('$Order\n- local\n@Page\n- import backend.human\n- $Order\n'), ['unused-definition']) // no duplicate-definition
-  const chained = parseText('import backend.human\n$Mid\n- x\n')
-  const rules = lint(parseText('@Page\n- import mid.human\n- @Api\n'), {
-    file: { path: 'f.human', siblingExists: true, resolveImport: (n) => (n === 'mid.human' ? chained : undefined) },
+test('unresolved import, local names and one-level lookup', () => {
+  assert.deepEqual(run('@Page\n- import nope.human as @Missing\n- @Missing'), ['unresolved-import', 'unused-definition'])
+  assert.deepEqual(run('$Order\n- local\n@Page\n- import backend.human as @be\n- $Order @be.$Order'), ['unused-definition'])
+  const chained = parseText('import backend.human as @be\n$Mid\n- @be.Api')
+  const rules = lint(parseText('@Page\n- import mid.human as @Mid\n- @Mid.Api'), {
+    file: { path: 'f.human', siblingExists: true, resolveImport: () => chained },
   }).map((d) => d.rule)
-  assert.ok(rules.includes('undefined-reference')) // @Api is two levels away
+  assert.ok(rules.includes('undefined-reference'))
 })
 
-test('go-to-definition: file name opens the file, imported reference jumps into it', () => {
-  const text = '@Page\n- import backend.human\n- @Api -> $Order\n'
-  const p = parseText(text)
-  assert.equal(importAt(p, 2, 12), 'backend.human')
-  assert.equal(importAt(p, 2, 3), undefined) // on the keyword
-  assert.deepEqual(definitionAt(p, 2, 12, undefined, resolve), { line: 1, col: 0, length: 1, importFile: 'backend.human' })
-  assert.deepEqual(definitionAt(p, 2, 12), { line: 2, col: 9, length: 13 }) // no resolver: stays put
-  assert.deepEqual(definitionAt(p, 3, 4, undefined, resolve), { line: 1, col: 0, length: 4, importFile: 'backend.human' })
-  assert.deepEqual(definitionAt(p, 3, 14, undefined, resolve), { line: 3, col: 0, length: 6, importFile: 'backend.human' })
-  const missing = parseText('@A\n- import gone.human\n')
-  assert.deepEqual(definitionAt(missing, 2, 12, undefined, resolve), { line: 2, col: 9, length: 10 })
+test('import navigation opens the target or stays on the path if unavailable', () => {
+  const parsed = parseText('@Page\n- import backend.human as @be\n- @be.Api')
+  assert.equal(importAt(parsed, 2, 3), undefined)
+  assert.equal(importAt(parsed, 2, 12), 'backend.human')
+  assert.deepEqual(definitionAt(parsed, 2, 12), { line: 2, col: 9, length: 13 })
+  assert.deepEqual(definitionAt(parsed, 2, 12, undefined, () => undefined), { line: 2, col: 9, length: 13 })
 })
 
 test('tokenizer: import accepts one @alias after as, the @ is required', () => {
@@ -76,19 +80,19 @@ test('linter: an @alias is an @ definition, names are reachable only as @alias.n
   assert.deepEqual(noUnusedPage('@Page\n- import backend.human as @be\n- @be.Api -> $Order\n'), ['undefined-reference:$Order is not defined'])
   assert.deepEqual(noUnusedPage('@Page\n- import backend.human as @be\n- @be.Api\n'), [])
   assert.deepEqual(noUnusedPage('@Page\n- import backend.human as @be\n- @Api\n'), ['undefined-reference:@Api is not defined', 'unused-definition:@be is defined but never referenced'])
-  assert.deepEqual(noUnusedPage('@Page\n- import backend.human as @be\n- @be.Nope\n'), ['undefined-reference:@be.Nope is not defined'])
-  assert.deepEqual(noUnusedPage('@Page\n- import backend.human as @be\n- @xx.Api\n'), ['undefined-reference:@xx.Api is not defined', 'unused-definition:@be is defined but never referenced'])
+  assert.deepEqual(noUnusedPage('@Page\n- import backend.human as @be\n- @be.Nope\n'), ['undefined-reference:backend.human imported as @be does not define @Nope'])
+  assert.deepEqual(noUnusedPage('@Page\n- import backend.human as @be\n- @xx.Api\n'), ['undefined-reference:unknown import alias @xx', 'unused-definition:@be is defined but never referenced'])
   assert.deepEqual(noUnusedPage('@Page\n- import backend.human as @be\n- import backend.human as @be\n- @be.Api\n'), ['duplicate-definition:@be is already defined'])
   assert.deepEqual(noUnusedPage('@be\n- x\n@Page\n- import backend.human as @be\n- @be.Api\n'), ['duplicate-definition:@be is already defined'])
-  assert.deepEqual(noUnusedPage('@Page\n- import backend.human as @be\n- import backend.human\n- @Api\n- @be.Api\n'), [])
+  assert.deepEqual(noUnusedPage('@Page\n- import backend.human as @be\n- import backend.human\n- @Api\n- @be.Api\n'), ['invalid-import:expected import backend.human as @Alias', 'undefined-reference:@Api is not defined'])
   assert.deepEqual(noUnusedPage('@Page\n- import backend.human as @be\n- @be\n- @be.Api\n'), []) // a bare @be refers to the alias
-  assert.deepEqual(noUnusedPage('@Page\n- import backend.human as be\n- x\n'), []) // a bare alias is plain text
+  assert.deepEqual(noUnusedPage('@Page\n- import backend.human as be\n- x\n'), ['invalid-import:expected import backend.human as @Alias'])
   assert.deepEqual(noUnusedPage('@Page\n- @Page.\n- x\n'), []) // a trailing dot is not a qualifier
   // the prefix after the dot picks the kind, none means @
   assert.deepEqual(noUnusedPage('@Page\n- import backend.human as @be\n- @be.Api -> @be.$Order\n'), [])
-  assert.deepEqual(noUnusedPage('@Page\n- import backend.human as @be\n- @be.Order\n'), ['undefined-reference:@be.Order is not defined'])
-  assert.deepEqual(noUnusedPage('@Page\n- import backend.human as @be\n- @be.$Nope\n'), ['undefined-reference:@be.$Nope is not defined'])
-  assert.deepEqual(noUnusedPage('@Page\n- import backend.human as @be\n- @be.?Order\n'), ['undefined-reference:@be.?Order is not defined'])
+  assert.deepEqual(noUnusedPage('@Page\n- import backend.human as @be\n- @be.Order\n'), ['undefined-reference:backend.human imported as @be does not define @Order'])
+  assert.deepEqual(noUnusedPage('@Page\n- import backend.human as @be\n- @be.$Nope\n'), ['undefined-reference:backend.human imported as @be does not define $Nope'])
+  assert.deepEqual(noUnusedPage('@Page\n- import backend.human as @be\n- @be.?Order\n'), ['undefined-reference:backend.human imported as @be does not define ?Order'])
   assert.deepEqual(noUnusedPage('@Page\n- import backend.human as @be\n- @be.$Order\n'), []) // the alias counts as used
   assert.deepEqual(noUnusedPage('@Page\n- import backend.human as @be\n- @be.#Order\n'), []) // # is not read after the dot, @be alone is the alias
 })
@@ -139,4 +143,75 @@ test('files: imports resolve under spec/ and cannot leave it', () => {
   assert.ok(importResolver(from)('backend.human'))
   assert.equal(importResolver(from)('../secret.human'), undefined)
   rmSync(root, { recursive: true })
+})
+
+test('imported aliases stay private even when a local service has the same name', () => {
+  const mid = parseText('import backend.human as @Hidden\n@Api\n- @Hidden.Api')
+  const resolveMid = () => mid
+  const text = 'import mid.human as @Mid\n// local names\n@Page\n- @Mid.Hidden\n- @Hidden\n- @Page.Api'
+  const parsed = parseText(text)
+  const errors = lint(parsed, { file: { path: 'page.bot', siblingExists: true, resolveImport: resolveMid } })
+    .filter((d) => d.severity === 'error')
+  assert.deepEqual(errors.map((d) => d.message), [
+    'mid.human imported as @Mid does not define @Hidden',
+    '@Hidden is not defined',
+    'unknown import alias @Page',
+  ])
+  for (const [line, col] of [[4, 8], [5, 3], [6, 3], [6, 9]]) {
+    assert.equal(definitionAt(parsed, line, col, undefined, resolveMid), undefined)
+  }
+  assert.deepEqual(completeAt(parseText(text + '\n- @Mid.'), 7, 7, resolveMid).map((i) => i.label), ['Api'])
+})
+
+test('CLI and editor resolve colliding names in human, carried imports and explicit bot imports', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'oh-alias-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
+  const runCli = (...args: string[]) => execFileSync(process.execPath, [cli, ...args], { cwd, encoding: 'utf8' }).trim()
+  mkdirSync(join(cwd, 'spec/storage'), { recursive: true })
+  writeFileSync(join(cwd, 'app.ts'), 'export const workspace = {}\n')
+  const targets = { File: 'storage/file', DB: 'storage/indexeddb' }
+  for (const base of Object.values(targets)) {
+    for (const ext of ['human', 'bot']) {
+      writeFileSync(join(cwd, 'spec', base + '.' + ext), '@Storage\n- store\n$Record\n- id\n?Ready\n- ready')
+    }
+  }
+  for (const [ext, fileExt, dbExt] of [
+    ['human', 'human', 'human'],
+    ['bot', 'human', 'human'],
+    ['bot', 'human', 'bot'],
+    ['bot', 'bot', 'bot'],
+  ]) {
+    const file = 'spec/workspace.' + ext
+    const pointer = ext === 'bot' ? ' [./app.ts][1]' : ''
+    const lines = [
+      'import storage/file.' + fileExt + ' as @File',
+      '# Workspace' + pointer,
+      '- import storage/indexeddb.' + dbExt + ' as @DB',
+      '- select storage through @Workspace',
+      '@Workspace' + pointer,
+      '- filesystem -> @File.Storage @File.$Record @File.?Ready',
+      '- indexeddb -> @DB.Storage @DB.$Record @DB.?Ready',
+    ]
+    const text = lines.join('\n')
+    const path = join(cwd, file)
+    writeFileSync(path, text)
+    const diagnostics = runCli('lint', file)
+    if (pointer) assert.equal(diagnostics, '')
+    const parsed = parseText(text)
+    for (const [alias, base] of Object.entries(targets)) {
+      const target = base + '.' + (alias === 'File' ? fileExt : dbExt)
+      const line = alias === 'File' ? 6 : 7
+      for (const [i, member] of ['Storage', '$Record', '?Ready'].entries()) {
+        const col = lines[line - 1].indexOf(member)
+        const loc = definitionAt(parsed, line, col, undefined, importResolver(path))
+        assert.equal(loc?.importFile, target)
+        assert.equal(loc?.line, 1 + 2 * i)
+      }
+      const expected = 'spec/' + target + ':1:1'
+      assert.equal(runCli('def', '@' + alias + '.Storage', file), expected)
+      assert.equal(runCli('def', file + ':' + line + ':' + (lines[line - 1].indexOf('Storage') + 1)), expected)
+    }
+    if (pointer) assert.equal(runCli('def', file + ':5:2'), 'app.ts:1:1')
+  }
 })

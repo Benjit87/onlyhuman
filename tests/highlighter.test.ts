@@ -86,11 +86,11 @@ test('comment swallows everything after //, bullets and bare prefixes handled', 
   assert.deepEqual(scopes('- "//" a//b \\// x'), ['punctuation.definition.list.begin:-', 'string.unquoted.word:"//"', 'string.unquoted.word:a//b', 'string.unquoted.word:\\//', 'string.unquoted.word:x'])
 })
 
-test('import is a keyword only as the first word, with exactly one file name', () => {
-  assert.deepEqual(scopes('import a.human'), ['keyword.control.import:import', 'string.unquoted.word:a.human'])
-  // the emulation above ignores capture 1, which scopes the bullet of an import line
+test('imports require an alias to receive keyword highlighting', () => {
+  assert.deepEqual(scopes('import a.human'), ['string.unquoted.word:import', 'string.unquoted.word:a.human'])
   assert.deepEqual(scopes('- import a.human // why'), [
-    'keyword.control.import:import',
+    'punctuation.definition.list.begin:-',
+    'string.unquoted.word:import',
     'string.unquoted.word:a.human',
     'comment.line.double-slash:// why',
   ])
