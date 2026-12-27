@@ -142,10 +142,10 @@ $Token [./src/types.ts][16]
 - dash // -
   - bullet if first on the line, else a - token
 - "import"
-  - "import module.human as @<alias>" // the @ is required, a bare alias is plain text
+  - "import module.human as @<alias>" // as @alias is required
     - as @<alias> gives the imported spec a local name; its definitions are then referenced as "@alias.api_service"
     - the alias is the word after as, an @ followed by one word of letters, digits and underscore, no `.` in it
-    - an import with no as @<alias> stays the plain form, every definition counts as defined here unqualified
+    - a missing or malformed alias reports invalid-import and exposes no names
   - "@alias.api_service" // refers to `@api_service` of module.human, the alias is a qualifier that calls its service
     - tokenized as the prefix @, the word alias and the glued word .api_service, so go-to-definition and autocomplete can tell the two parts apart
   - "@alias.$Name" // a `$` or `?` name of module.human, the prefix after the dot picks the kind, no prefix means @
@@ -153,11 +153,11 @@ $Token [./src/types.ts][16]
     - "@alias.$Structure" refers to `$Structure` of module.human, "@alias.?Parsed" to `?Parsed`, "@alias.Api" to `@Api`
     - # is not accepted after the dot, a requirement statement is not a name
   - @<alias> // an @ definition made by the import line, see @Linter
-  - import is a keyword token, only when it is the first word of a line, either bare or after a bullet, e.g `import backend.human` or `- import backend.human`
+  - import is a keyword token, only when it is the first word of a line, either bare or after a bullet, e.g `import backend.human as @<alias>` or `- import backend.human as @<alias>`
   - the next word is the file name, one file per line, resolved under the spec/ folder; a missing .human extension is not added
   - anywhere else on a line, or inside a comment_sentence, import is an ordinary word
   - a bare import line is exempt from no-prefix and consecutive-header, so it can start a line with no prefix
-  - meaning: every $ @ ? or # definition of the named spec counts as defined in this file, see @Linter and go-to-definition
+  - only service, entity and state headers are available through the alias, see @Linter
 - word // can represent methods or a defined behavior or just a sentence, semantically driven
   - any other run of non-space characters e.g *.human, tokenize
   - a // is a comment only when it starts a space-separated run
@@ -206,7 +206,7 @@ $Node [./src/types.ts][30]
   - %tokenize(text: string): Tokens [./src/tokenizer.ts][8]
     - input is the whole file text, lf or crlf, blank lines are skipped
     - emits every $Token of a line in source order with line 1-based, col 0-based, length and the line indent
-    - a // starts a comment_sentence only when it begins a space-separated run, an import is marked only as the first word of a line with exactly one file name
+    - a // starts a comment_sentence only when it begins a space-separated run, an import is marked only as the first word of a line with exactly one file name and a required alias
     - never throws, unknown text becomes word tokens
   - %parse(tokens: Tokens): Parsed [./src/parser.ts][16]
     - groups tokens into one $Node per line and links parent and children by indent depth, 2 spaces per level
@@ -229,10 +229,10 @@ $Node [./src/types.ts][30]
 - definition = a header whose first token is $ ? or @ plus a name
 - reference = $ ? or @ plus a name anywhere outside a comment, names are case-sensitive and per prefix, so "$Data" and "?Data" are different names
 - the file path selects the rules specific to *.human or *.bot
-- import <file>.human imports all relevant definitions
-  - import <file>.human as @<alias> imports them under the alias, references must be "@alias.name", see "qualified imports" below
-  - every $ @ ? # definition of the imported spec counts as defined here, so undefined-reference does not fire on it
-  - imported definitions are never reported as unused-definition, and a local definition with the same name wins, not a duplicate-definition
+- "import <file>.human as @<alias>" requires a unique alias on standalone and child lines in both formats
+  - .bot also accepts "import <file>.bot as @<alias>", regen preserves targets, aliases, qualified references and implementation pointers
+  - invalid-import is an error if the alias is missing or malformed
+  - only local headers are exposed through the alias, unqualified references resolve locally
   - imports are one level only, the imported spec's own imports are not followed, so there are no cycles
   - qualified imports
     - a reference "@alias.api_service", with its prefix, counts as defined when the imported spec defines `@api_service`
@@ -242,9 +242,9 @@ $Node [./src/types.ts][30]
     - an alias that no "@alias.name" reference uses is an unused-definition warning, reported on the alias in the import line
     - a qualified reference to a name the imported spec does not define is an undefined-reference
     - a reference to an alias that no import declares is an undefined-reference
-    - the definitions of an aliased import are not defined unqualified, `@api_service` alone is an undefined-reference unless defined locally or by a plain import
+    - the definitions of an aliased import are not defined unqualified, `@api_service` alone is an undefined-reference unless defined locally
     - two imports with the same alias, or an alias equal to a local @ header name, is a duplicate-definition on the second
-    - `import a.human as be` without the @ is plain text, not an import, so it reports nothing as an import
+    - `import a.human as be` without the @ reports invalid-import
 - file info, when the caller has it = path, whether the sibling exists, and a way to count lines of a pointed file, so the linter itself stays free of fs
 - rules
   - no-prefix // error: header line with no - and no prefix e.g `Parser`
@@ -322,7 +322,7 @@ $Node [./src/types.ts][30]
   - a qualified reference "@alias.name", "@alias.$Name" or "@alias.?Name" goes to the matching header in the file imported as alias, when the cursor is on the dot part
   - the cursor on the `@alias` part of "@alias.name", or on a bare @<alias> reference, goes to the import line that defines the alias
   - cursor on the alias after as, or on the file name, goes to the imported file at line 1
-  - import file.human, with the cursor on the file name, goes to the target file at line 1
+  - "import file.human as @<alias>", with the cursor on the file name, goes to the target file at line 1
   - if the target file is missing, stays on the import line
   - cursor on a definition header of $ @ ? or # goes to the matching header in x.bot
   - # headers match by their full requirement text after #, excluding a trailing [path][line] pointer in x.bot
@@ -458,7 +458,7 @@ $Node [./src/types.ts][30]
 // 10. consecutive-header applies only to prefix headers (@ ? $ #); comment headers are not counted, and a final header with no child is not flagged unless a separate empty-header rule is added
 // 11. the example '(?Parser)' is read as a state name; ?Parser is undefined in this spec, so the example covers recognition inside parentheses, not a successful lookup
 // 12. only parentheses are treated as ignored punctuation; other punctuation such as commas remains a separate word
-// 13. "*.human" in the import line is read as a placeholder for a spec file name such as backend.human, resolved under spec/, not a glob; "import all" means every $ @ ? # header of that file
+// 13. "*.human" in the import line is read as a placeholder for a spec file name such as backend.human, resolved under spec/, not a glob
 // 14. "starts in a new line" is read as: import is the first word of its own line, one file per line; it may be bare (no prefix, exempt from no-prefix) or a child line after a bullet
 // 15. "relevant definitions" is read as all definitions of the imported spec; unused-definition is not applied to imported names
 // 16. the human did not say what happens when the file is missing, so unresolved-import is added as an error, only when file info is passed
@@ -470,12 +470,12 @@ $Node [./src/types.ts][30]
 // 22. % stays a child-line token only, never a header, so the linter and PREFIXES are unchanged
 // 23. the fs helpers in src/files.ts are shared by @LSP and @CLI but belong to no service in spec.human, so they are not listed as service methods
 // 24. the vscode deployment section and @Highlighter live in vscode.human and vscode.bot, not here; the layout list under #implementation still names the vscode/ files, since spec.human still says the implementation lives in those paths; "work on *.bot as well as *.human" covers @Linter and @GoToDefinition only
-// 25. the human wrote the alias as `as @<alias>` and the @ is required; `as be` without the @ is plain text, not an import
+// 25. the human wrote the alias as `as @<alias>` and the @ is required; `as be` without the @ reports invalid-import
 // 26. "an alias is a qualifier that calls its service" is read as: a name of the imported spec is called as "@alias.name", e.g "@alias.api_service" calls `@api_service`
 // 27. an aliased import does not also import names unqualified; they are only reachable as "@alias.name"
 // 28. @<alias> is an @ definition made by the import line, not a header, so it is checked for unused-definition and duplicate-definition, and a bare @alias counts as a reference to it; a bare @alias that nothing defines is an undefined-reference
 // 29. an unknown alias, a missing name under an alias, and a duplicate alias use the existing undefined-reference and duplicate-definition rules, no new rule was added
-// 30. an alias is @ plus one word of letters, digits and underscore; `import a.human as @` with no word, a dotted alias or extra words is plain text
+// 30. an alias is @ plus one word of letters, digits and underscore; `import a.human as @` with no word, a dotted alias or extra words reports invalid-import
 // 31. @<alias> gets its own TextMate scope variable.other.alias.human after as and in "@alias.name"; the human said "different color", the editor theme still maps the scope to a color
 // 32. the cursor on the .name part of "@alias.name" goes to the name in the imported file, on the @alias part it goes to the import line; spec.human lists both lines without saying which part of the text each is for
 // 33. "the prefix after the dot picks the kind, no prefix means @" is read as: "@alias.$Name" is `$Name`, "@alias.?Name" is `?Name`, "@alias.Name" is `@Name`; a # or an @ after the dot is plain text; a $ or ? name reached through an alias gets the same checks as an @ name and counts as a use of the alias

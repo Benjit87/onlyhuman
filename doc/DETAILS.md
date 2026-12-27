@@ -123,9 +123,33 @@ node src/cli.ts def spec/spec.human:15:2
 - From a definition header in a `.bot`, it jumps to the code line in its `[path][line]`.
 - A reference jumps to its header in the same file.
 
-- An `import <file>.human` line (bare, or as a child `- import <file>.human`) makes every definition of that spec under `spec/` count as defined here. The cursor on the file name opens that file, and a reference to an imported name jumps to its header there. Add `as @<alias>` (the `@` is required, e.g. `import backend.human as @be`) to import under an alias: the alias is an `@` definition, and the file's `@` names are then referenced as `@be.Api`, which jumps to `@Api` in that file (`@be.$Order` is `$Order` and `@be.?State` is `?State`, no prefix after the dot means `@`); the bare `@Api` stays undefined. The cursor on the `@be` part of `@be.Api` jumps to the import line, and on the alias or file name in the import opens the file. The editor offers completion after `@`, `$`, `?` and `@be.`. Imports are one level only. A line with anything else after the file name, or a `*` in it, is plain text, not an import.
+### Import aliases
 
-Lint rules: `no-prefix`, `orphan-child`, `bad-indent`, `indent-jump`, `repeated-bullet`, `consecutive-header`, `undefined-reference`, `duplicate-definition`, `dangling-operator`, `unresolved-import` (errors), and `unused-definition`, `missing-robot`, `missing-human`, `broken-pointer` (warnings).
+Both `.human` and `.bot` accept standalone and child imports relative to `spec/`. **Every import requires `as @Alias`.** Give each imported file a distinct alias.
+
+```human
+import storage/file.human as @File
+# Workspace
+- import storage/indexeddb.human as @DB
+- select storage through @Workspace
+@Workspace
+- filesystem mode -> use @File.Storage
+- indexeddb mode -> use @DB.Storage
+```
+
+| Reference | Header in `storage/file.human` |
+| --- | --- |
+| `@File.Storage` | Service `@Storage` |
+| `@File.$Record` | Entity `$Record` |
+| `@File.?Ready` | State `?Ready` |
+
+An alias is local and must be unique among aliases and service headers. A qualified reference searches only that file. Neither import above makes bare `@Storage` available. To migrate `import storage/file.human`, append `as @File` and change references to that file’s `@Storage` to `@File.Storage`. Unqualified names resolve locally only. Imports are one level deep. Use a single path without wildcards. Only a comment may follow the alias.
+
+In a `.bot`, you can also write `import storage/indexeddb.bot as @DB` to target the implementation spec directly. On `regen`, check that carried imports still target their original files, explicit bot aliases and qualified uses survive, and each existing implementation pointer remains on the correct definition.
+
+Run `onlyhuman def '@File.Storage' spec/workspace.human` to locate the service. In VS Code, use Go to Definition on `Storage` to open its header, on `@File` to reach the import, and on the import path or alias declaration to open the file. Completion after `@File.`, `@File.$` and `@File.?` lists the corresponding headers.
+
+Lint rules: `no-prefix`, `orphan-child`, `bad-indent`, `indent-jump`, `repeated-bullet`, `consecutive-header`, `undefined-reference`, `duplicate-definition`, `dangling-operator`, `invalid-import`, `unresolved-import` (errors), and `unused-definition`, `missing-robot`, `missing-human`, `broken-pointer` (warnings).
 
 ### VS Code
 

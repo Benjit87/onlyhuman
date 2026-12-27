@@ -11,7 +11,7 @@ export interface CompletionItem {
 const KIND = { '@': 'service', $: 'entity', '?': 'state' } as const
 
 function definitions(parsed: Parsed, prefix: '@' | '$' | '?', skip: Set<string>, source?: string): CompletionItem[] {
-  return collectSymbols(parsed)
+  return collectSymbols(parsed, false)
     .filter((s) => s.isDefinition && s.key[0] === prefix && !skip.has(s.key))
     .map((s) => ({ label: s.key.slice(1), kind: KIND[prefix], source }))
 }
@@ -54,8 +54,8 @@ export function completeAt(
     const kind = t.dot.text[1] === '$' || t.dot.text[1] === '?' ? (t.dot.text[1] as '$' | '?') : '@'
     if (spec) items.push(...definitions(spec, kind, new Set(), ref.name))
   } else if (prefix === '@') {
-    const aliases = new Set(imports.flatMap((r) => (r.alias ? ['@' + r.alias] : [])))
-    for (const r of imports) if (r.alias) items.push({ label: r.alias, kind: 'alias', source: r.name })
+    const aliases = new Set(imports.map((r) => '@' + r.alias))
+    for (const r of imports) items.push({ label: r.alias, kind: 'alias', source: r.name })
     items.push(...definitions(parsed, '@', aliases))
   } else {
     items.push(...definitions(parsed, prefix, new Set()))
