@@ -7,7 +7,7 @@ import spec.human as @spec
 - all implementation is under the vscode folder, the grammars are @Highlighter; the server source stays in src/lsp/server.ts and is bundled in, see spec.bot
 - package as a .vsix, installed with code --install-extension
   - build: cd vscode, npm run build, then npx vsce package
-  - output: onlyhuman-vscode-<version>.vsix, version is 0.12.0 and is bumped per release
+  - output: onlyhuman-vscode-<version>.vsix, target version 0.13.0
   - install: code --install-extension onlyhuman-vscode-<version>.vsix
 - bundle the server and client with esbuild into vscode/dist
   - vscode/dist/server.js // from src/lsp/server.ts, with vscode-languageserver bundled in
@@ -55,7 +55,7 @@ import spec.human as @spec
   - %alias-qualified-entity [./vscode/syntaxes/human.tmLanguage.json][34] // "@alias.$Name" keeps the alias scope on @alias and applies entity.name.type.human to .$Name
   - %alias-qualified-state [./vscode/syntaxes/human.tmLanguage.json][41] // "@alias.?Name" keeps the alias scope on @alias and applies variable.other.constant.human to .?Name
   - %alias [./vscode/syntaxes/human.tmLanguage.json][48] // variable.other.alias.human, the @alias after as and the @alias part of "@alias.name", a color of its own
-  - %import [./vscode/syntaxes/human.tmLanguage.json][24] // keyword.control.import.human, the word import as the first word of a line, in both grammars
+  - %import [./vscode/syntaxes/human.tmLanguage.json][24] // keyword.control.import.human, both grammars highlight standalone and child imports with a path and required as @Alias
 - each @spec.$Token type gets its own highlighting scope; the editor theme picks the actual colour
   - the $ name // entity.name.type
   - the ? name // variable.other.constant
@@ -65,7 +65,7 @@ import spec.human as @spec
   - arrow, plus and equals // distinct keyword.operator scopes
   - bullet and later dash // distinct punctuation scopes
   - percent // keyword.operator scope of its own, *.bot only
-  - import // keyword.control scope, only as the first word of a line, any other import is a word
+  - import // keyword.control scope, only for a complete import declaration. A missing alias leaves import in the ordinary word scope.
   - @<alias> // own variable.other.alias scope, so the alias differs in color from other @ names
   - word // distinct word scope, theme decides its colour
   - comment_sentence // comment scope, shared with the comment marker because the entire comment is highlighted together
@@ -76,7 +76,7 @@ import spec.human as @spec
 // assumptions, open points in vscode.human, change vscode.human if wrong
 // 1. "published to the marketplace" is a release requirement; the robot prepares and verifies the .vsix and asks before publishing, because publishing is a public, human-authorized step
 // 2. "all implementation will be under vscode folder" is read as: the client, grammars, bundle output and scripts live under vscode/, while the shared server source stays in src/lsp/server.ts and is bundled into vscode/dist, so it is not duplicated
-// 4. the vsix version is 0.12.0 from # version control in spec.human, vscode.human does not state a version
+// 4. the target vsix version is 0.13.0 from # version control in spec.human, vscode.human does not state a version
 // 5. the pointers were carried over and not re-checked against code, since no code changed in this regen
 // 7. the cli was run on this file after the regen
 // 8. vscode.human now imports spec.human as @spec, so "@spec.$Token" under @Highlighter is a qualified reference to $Token in spec.human; the import is used, so the alias is not an unused-definition
