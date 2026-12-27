@@ -145,20 +145,53 @@ test('go-to-definition: # requirement headers match their robot header and point
   assert.equal(pointerAt(robot, 1, 20), undefined)
 })
 
-test('linter: only .bot definitions require same-line pointers, even without a project root', () => {
-  const parsed = parseText([
-    '@Service', '- [./example.ts][1]', '- %run(arg=A)', '- %stop [./example.ts][2]',
-    '$Data', '- @Service', '?Ready', '- %', '# requirement', '- detail',
-    '// comment', 'import other.human', '- % listing', '@Other [./example.ts][3]',
-  ].join('\n'))
-  const warnings = (path: string) => lint(parsed, { file: { path, siblingExists: true } })
-    .filter((d) => d.rule === 'missing-pointer')
-    .map((d) => [d.line, d.col, d.severity])
-  assert.deepEqual(warnings('x.bot'), [
-    [1, 0, 'warning'], [3, 2, 'warning'], [5, 0, 'warning'], [7, 0, 'warning'], [9, 0, 'warning'],
-  ])
-  assert.deepEqual(warnings('x.human'), [])
-  assert.ok(!lint(parsed).some((d) => d.rule === 'missing-pointer'))
+test('draft headers and methods need no pointers, even with a resolver', () => {
+  const draft = parseText('# Agent\n- @Agent\n@Agent\n- %run(arg=A)\n- $Input -> ?Ready\n$Input\n- id\n?Ready\n- pending')
+  for (const lineCount of [undefined, () => assert.fail('no target to read')]) {
+    assert.deepEqual(lint(draft, { file: { path: 'agent.bot', siblingExists: true, lineCount } }), [])
+  }
+  assert.equal(pointerAt(draft, 3, 1), undefined)
+  assert.equal(pointerAt(draft, 4, 3), undefined)
+})
+
+test('malformed pointers warn without a project root and cannot be followed', () => {
+  for (const link of ['[./a.ts]', '[./a.ts][x]', '[./a.ts][0]', '[./a.ts][-2]', '[][1]', '[./a.ts][3', '[a][]']) {
+    const parsed = parseText(`@Agent ${link}\n- %run(x) ${link} // [./ignored.ts][bad]`)
+    const check = (path: string) => lint(parsed, { file: { path, siblingExists: true } })
+      .filter((d) => d.rule === 'broken-pointer').map((d) => [d.line, d.col, d.severity])
+    assert.deepEqual(check('agent.bot'), [[1, 7, 'warning'], [2, 10, 'warning']], link)
+    assert.deepEqual(check('agent.human'), [])
+    assert.equal(pointerAt(parsed, 1, 1), undefined)
+    assert.equal(pointerAt(parsed, 2, 3), undefined)
+  }
+  const prose = parseText('# Agent [optional]\n- @Agent\n@Agent\n- %run // [a][bad]\n- example [a][bad]')
+  assert.deepEqual(lint(prose, { file: { path: 'agent.bot', siblingExists: true } }), [])
+})
+
+test('mixed bot definitions track a moved implementation and allow removing stale links', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'oh-pointers-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const source = join(root, 'agent.ts')
+  const path = join(root, 'spec', 'agent.bot')
+  mkdirSync(join(root, 'spec'))
+  const file = { path, siblingExists: true, lineCount: pointerLineCounter(path) }
+  const snapshot = (header = '', method = '') =>
+    parseText(`# Agent\n- @Agent\n@Agent${header}\n- %run${method} // ready\n- %pending`)
+  const linked = snapshot(' [./agent.ts][1]', ' [./agent.ts][4]')
+  writeFileSync(source, 'class Agent {\n\n\n  run() {}\n}\n')
+  assert.deepEqual(lint(linked, { file }), [])
+  assert.equal(pointerAt(linked, 4, 3)?.line, 4)
+  assert.equal(pointerAt(linked, 5, 3), undefined)
+
+  writeFileSync(source, 'class Agent {\n  run() {}\n}\n')
+  assert.deepEqual(lint(linked, { file }).map((d) => [d.rule, d.line]), [['broken-pointer', 4]])
+  const moved = snapshot(' [./agent.ts][1]', ' [./agent.ts][2]')
+  assert.deepEqual(lint(moved, { file }), [])
+  assert.equal(pointerAt(moved, 4, 3)?.line, 2)
+
+  rmSync(source)
+  assert.deepEqual(lint(moved, { file }).map((d) => [d.rule, d.line]), [['broken-pointer', 3], ['broken-pointer', 4]])
+  assert.deepEqual(lint(snapshot(), { file }), [])
 })
 
 test('linter: missing-human and broken-pointer on a robot', () => {

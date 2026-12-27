@@ -112,7 +112,9 @@ export interface Pointer {
 export function parsePointer(token: Token): Pointer | undefined {
   if (token.kind !== 'word') return undefined
   const m = /^\[(.+)\]\[(\d+)\]$/.exec(token.text)
-  return m ? { path: m[1], line: Number(m[2]), token } : undefined
+  if (!m) return undefined
+  const line = Number(m[2])
+  return Number.isSafeInteger(line) && line > 0 ? { path: m[1], line, token } : undefined
 }
 
 export function pointerOf(node: Node): Pointer | undefined {

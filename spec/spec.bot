@@ -31,7 +31,12 @@
   - README.md // project documentation and npm package page
   - LICENSE // MIT license for the repository
   - vscode/LICENSE // the same MIT license, shipped in the .vsix
-- [path][line] numbers are targets and get updated after coding, applies to every header
+- regen inspects the implementation before linking a definition. Leave proposals unlinked.
+  - verify the source even when the old line is still in range. Refresh links after moves and remove links to deleted or unverifiable implementations.
+  - never substitute a blank line, placeholder, call site or nearby handler for the actual implementation
+- approve implements and tests first, then permits pointer-only updates in the reviewed *.bot
+  - read the final source, confirm the implementing file and exact line, and append or update the pointer before any comment
+  - preserve reviewed wording, ordering, comments and formatting. Leave unfinished definitions unlinked and lint the result.
 
 # version control [./package.json][3]
 - apply version 0.13.0 to package.json, vscode/package.json and zed/Cargo.toml
@@ -85,7 +90,7 @@ $Data [./src/types.ts][1]
   - header // no leading -, starts with a prefix
   - child // starts with - after optional indent
   - blank
-- in a *.bot a prefix variable header must include a pointer, e.g `$Token [./src/types.ts][16]`
+- in a *.bot an implemented header may carry a verified pointer, e.g `$Token [./src/types.ts][16]`
   - the pointer is two words glued together, [path][line], so it needs no new token
 
 $Structure [./src/parser.ts][6]
@@ -105,11 +110,11 @@ $Structure [./src/parser.ts][6]
 
 $PrefixVariable [./src/types.ts][66]
 - only one prefix variable per line
-- in *.bot, every prefix variable definition must have a code pointer on the same line e.g. "@Service [./example.ts][16]"
-  - a pointer is the glued word [path][line], see $Data; applies to every prefix variable header and % child line of a *.bot
-  - %pointerAt jumps from the header or % line to that code line [./src/definition.ts][242] // in @GoToDefinition
-  - broken-pointer in @Linter checks that a header pointer resolves [./src/linter.ts][149]
-  - a pointer on a separate line does not satisfy the definition
+- in *.bot, link verified implementations on the definition line e.g. "@Service [./example.ts][16]"
+  - a pointer is the glued word [path][line], see $Data; applies to headers and named % methods
+  - %pointerAt jumps from the header or % line to that code line [./src/definition.ts][244] // in @GoToDefinition
+  - broken-pointer in @Linter checks header and method pointers [./src/linter.ts][145]
+  - ignore pointers on separate lines
 - support postfix brackets for additional parameter details e.g %method(arg=A)
   - the brackets follow the name, glued, and carry parameter detail only; the name is what is before the `(`, so `%method(arg=A)` is the method `method`
   - applies to every prefix variable, mainly % and the @ $ ? headers; the detail is never a reference and is ignored by @Linter
@@ -225,7 +230,7 @@ $Node [./src/types.ts][30]
     - checks one parse tree using the rules that apply to its file type
     - reads definitions from the tree plus the imported specs given by resolveImport, never reads a file itself
     - returns an empty list when there is nothing to report, never throws
-  - %LintOptions [./src/linter.ts][6] // optional file info enables missing-robot, missing-human, missing-pointer, broken-pointer and unresolved-import; resolveImport(file) returns the parsed imported spec or none, so the linter stays free of fs
+  - %LintOptions [./src/linter.ts][6] // optional file info enables missing-robot, missing-human, broken-pointer and unresolved-import; resolveImport(file) returns the parsed imported spec or none, so the linter stays free of fs
     - file = path, siblingExists, lineCount(pointerPath) and resolveImport(name)
     - without file, the five file rules are skipped
 - diagnostic = rule, severity, line, col, length, message
@@ -267,17 +272,13 @@ $Node [./src/types.ts][30]
   - missing-human // warning: x.bot has no sibling x.human, only when the caller passes file info
   - invalid-import // error when the required as @Alias is missing or malformed, even without a file resolver
   - unresolved-import // error when a declared path cannot be resolved with the supplied file resolver
-  - missing-pointer is a warning when a *.bot prefix variable definition has no code pointer on the same line [./src/linter.ts][144]
-    - warn once on the prefix token of each @, $, ? or # header and each named % child definition
-    - a % child definition starts with % immediately followed by its name, including names with postfix parameters [./src/linter.ts][138]
-    - skip references, comments, imports, plain child lines and a standalone % in a list
-    - the file path must identify a *.bot, even when no project root or lineCount is available
-    - use %pointerOf on the definition line [./src/definition.ts][118]
-    - a well-formed pointer satisfies this rule even if its target is missing
-  - broken-pointer // warning: a *.bot header whose [path][line] points to a missing file, or a line past the end of it
-    - [path] is relative to the nearest folder that holds .git, found by walking up from the spec file
-    - when no .git is found, [path] is relative to the parent of the spec/ folder
-    - check header targets only when lineCount is available [./src/linter.ts][147]
+  - unlinked definitions are valid in a *.bot, including drafts and partially implemented specs
+  - broken-pointer // warning on an invalid pointer in a *.bot header or named % child definition
+    - check syntax even without a project root. A pointer has a nonempty path and a positive 1-based integer line number.
+    - ignore comments, ordinary bracketed labels, imports, plain child lines and a standalone % in a list
+    - when lineCount is available, warn if the target file is missing or the line exceeds its length [./src/linter.ts][153]
+    - resolve paths relative to the nearest folder containing .git or the parent of spec/ if there is no .git
+    - the agent checks that the target actually implements the definition
   - edit-marker // warning in *.human: a pending "//edit" the agent has not applied yet; error in *.bot: "//edit" is only written in *.human
     - reported on the comment token that carries the edit flag [./src/linter.ts][127], over the 6 characters of "//edit"
     - the file kind comes from the file info path; without file info the line is read as *.human and reported as a warning, see assumption 56
@@ -289,7 +290,7 @@ $Node [./src/types.ts][30]
   - a line that is only one operator, e.g under $Token, it is a listing
   - quoted text like `"$Name"`, it is a word
 
-@GoToDefinition [./src/definition.ts][140]
+@GoToDefinition [./src/definition.ts][142]
 - (?Parsed, position) -> find token -> definition location
 - (?Parsed, name) -> definition location
 - name = prefix + name, e.g $Token
@@ -305,27 +306,27 @@ $Node [./src/types.ts][30]
   - %findDefinition(parsed: Parsed, key: string): Location | undefined [./src/definition.ts][78] // by name, key = prefix + name
     - a key starting with # matches the full requirement text, otherwise the first definition with that key wins
     - returns none when there is no such definition
-  - %definitionByName(parsed: Parsed, name: string, resolveImport: Resolver): Location | undefined [./src/definition.ts][179] // split qualified CLI names into alias and member key
-  - %resolveSymbol(parsed: Parsed, key: string, qualifier?: string, resolveImport?: Resolver): Location | undefined [./src/definition.ts][189] // shared by name and cursor lookups
+  - %definitionByName(parsed: Parsed, name: string, resolveImport: Resolver): Location | undefined [./src/definition.ts][181] // split qualified CLI names into alias and member key
+  - %resolveSymbol(parsed: Parsed, key: string, qualifier?: string, resolveImport?: Resolver): Location | undefined [./src/definition.ts][191] // shared by name and cursor lookups
     - unqualified keys search the current file only
     - qualified keys search only the selected file's own headers and return its path with the location
-  - %definitionAt(parsed: Parsed, line: number, col: number, robot?: Parsed, resolveImport?: Resolver): Location | undefined [./src/definition.ts][140] // by position, in a *.human also a % child line to the same % child line in the robot
+  - %definitionAt(parsed: Parsed, line: number, col: number, robot?: Parsed, resolveImport?: Resolver): Location | undefined [./src/definition.ts][142] // by position, in a *.human also a % child line to the same % child line in the robot
     - order of checks: import file name, % child line, # header, then $ @ ? symbol
     - a definition header or % child goes to the robot when it is passed and has the match, references use the same local or qualified lookup as the CLI
     - the cursor in a comment returns none, the function does no file reading
   - %importAt(parsed: Parsed, line: number, col: number): string | undefined [./src/definition.ts][72] // on the file name of an import line, returns that file name so the caller opens it at line 1; the cursor on the alias after as does the same
     - returns none outside the import path and alias declaration
-  - %pointerAt(parsed: Parsed, line: number, col: number): Pointer | undefined [./src/definition.ts][242] // in a *.bot, header or % line to its [path][line]
+  - %pointerAt(parsed: Parsed, line: number, col: number): Pointer | undefined [./src/definition.ts][244] // in a *.bot, header or % line to its [path][line]
     - the cursor must be on the % or its name for a % line, or on the definition name for a header
     - returns none when the line has no pointer, the caller checks that the file exists
   - %parsePointer(token: Token): Pointer | undefined [./src/definition.ts][112] // parse the glued [path][line] word without reading the file
-  - %pointerOf(node: Node): Pointer | undefined [./src/definition.ts][118] // find the first pointer in a header or % child line
+  - %pointerOf(node: Node): Pointer | undefined [./src/definition.ts][120] // find the first pointer in a header or % child line
     - returns the first token of the line that parses as [path][line], none if there is none
-  - %methodAt(parsed: Parsed, line: number, col: number) [./src/definition.ts][205] // private helper of definitionAt for the % child rule
+  - %methodAt(parsed: Parsed, line: number, col: number) [./src/definition.ts][207] // private helper of definitionAt for the % child rule
     - the cursor must be on the % or on the name glued to it, returns the node, the name and the location
-  - %methodName(word: string): string [./src/definition.ts][199] // strips the postfix brackets, `list(limit = 20)` -> `list`, used by methodAt and robotMethod so a % matches by name only
-  - %headerKey(node: Node): string | undefined [./src/definition.ts][215] // private helper, prefix + name or # + requirement text of a header
-  - %robotMethod(parsed: Parsed, node: Node, robot: Parsed, name: string): Location | undefined [./src/definition.ts][224] // private helper, finds the same %name under the same top-level header in the robot, any pointer is ignored
+  - %methodName(word: string): string [./src/definition.ts][201] // strips the postfix brackets, `list(limit = 20)` -> `list`, used by methodAt and robotMethod so a % matches by name only
+  - %headerKey(node: Node): string | undefined [./src/definition.ts][217] // private helper, prefix + name or # + requirement text of a header
+  - %robotMethod(parsed: Parsed, node: Node, robot: Parsed, name: string): Location | undefined [./src/definition.ts][226] // private helper, finds the same %name under the same top-level header in the robot, any pointer is ignored
 - found: returns line, col, length of the defining header
 - not found, or token is not an $ ? @ reference or an eligible header: returns none
 - parentheses around a prefixed symbol do not block navigation, e.g "(@Parser)" and "(?Parsed)" resolve on the symbol
@@ -460,7 +461,7 @@ $Node [./src/types.ts][30]
   - exit 1 if not found
 - positions 1-based in the cli output
 - def supports both name form and position form
-- the cli passes file info, so missing-robot, missing-human, missing-pointer, broken-pointer and unresolved-import are checked on lint, and imported specs are read from disk
+- the cli passes file info, so missing-robot, missing-human, broken-pointer and unresolved-import are checked on lint, and imported specs are read from disk
 - @LSP passes file info too when the file is on disk
 
 // assumptions, open points in spec.human, change spec.human if wrong
@@ -503,7 +504,7 @@ $Node [./src/types.ts][30]
 // 37. unused-definition warnings for ?Data, @Parser and @CLI are left as they are, spec.human is not changed by the robot
 // 38. the per-prefix meanings under $PrefixVariable (entity, service, state, requirement, method) come from the skill's syntax definition, spec.human lists only the symbols
 // 39. % is listed as a prefix token under $PrefixVariable; in the code it stays a child-line token with kind percent and never a header, as the skill says
-// 40. resolved: missing-pointer is a warning for *.bot prefix variable headers and % child definitions without a same-line pointer
+// 40. A missing pointer is valid. Only the agent can verify the implementation behind a link.
 // 41. "only one prefix variable per line" is not checked by @Linter: the multiple-prefix rule was added and then removed together with its line in spec.human, and its code and test are deleted; add the line back to spec.human to bring the rule back
 // 42. "support postfix brackets" is read as: a (...) glued to the name is parameter detail, the name is the part before the first (; implemented in src/definition.ts through methodName, for the .human and the .bot; brackets with spaces such as `%list(limit = 20)` tokenize as several words, so unspaced brackets are recommended
 // 43. spec.human names the section @Init; an earlier spec.bot called it @Skill, so it is renamed to @Init here, in the layout line and in @CLI

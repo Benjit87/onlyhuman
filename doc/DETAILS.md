@@ -18,7 +18,7 @@ Every spec comes as a pair of files with the same name:
 
 ## Key objectives
 
-1. **Lineage from human to robot to code.** Every piece of code should trace back to a line you wrote. A definition header in `spec.human` leads to the same header in `spec.bot`, and that header carries a `[path][line]` pointer to the code that implements it. You can follow the chain in the editor with go-to-definition, and the linter warns when a pointer is broken (`broken-pointer`), when a spec has no partner file (`missing-robot`, `missing-human`), or when a definition is never used (`unused-definition`).
+1. **Lineage from human to robot to code.** Every piece of code should trace back to a line you wrote. A definition header in `spec.human` leads to the same header in `spec.bot`, and once implemented that header carries a `[path][line]` pointer to the code that implements it. You can follow the chain in the editor with go-to-definition, and the linter warns when a pointer is broken (`broken-pointer`), when a spec has no partner file (`missing-robot`, `missing-human`), or when a definition is never used (`unused-definition`).
 2. **Discipline the user to record the spec.** Intent lives in `spec.human`, and nowhere else. You are the only one who edits it, and a change to behaviour is made there, then regenerated into `spec.bot`, then reviewed, and only then built. The robot is told to ask you when something is ambiguous or wrong, so a vague line is questioned before it becomes code.
 
 What the tools do not check: the lineage is only as good as the pointers. The linter confirms that a pointer's file exists and that the line is inside it, not that the code at that line does what the `.bot` says. Keeping `.human` honest is still your job.
@@ -71,16 +71,27 @@ Rules:
 - A line with no `-` is a header and must start with a prefix (`@ $ ? # //`).
 - Indent is 2 spaces. A tab or an odd indent is an error.
 - A `//` is a comment only when it starts a space-separated word. `"//"`, `a//b` and `\//` are plain words.
-- In a `.bot`, a header may end with a pointer to code: `$Token [./src/types.ts][14]`. The path is relative to the nearest folder that holds `.git`; when there is no `.git`, it is relative to the parent of the `spec/` folder.
+- In a `.bot`, an implemented header or named `%` method may carry a same-line pointer such as `$Token [./src/types.ts][16]`. The path is relative to the nearest folder that holds `.git`; when there is no `.git`, it is relative to the parent of the `spec/` folder.
 
 The full rules, including how the robot behaves, are in [skills/onlyhuman/SKILL.md](skills/onlyhuman/SKILL.md). The spec for this tool is in [spec/spec.human](spec/spec.human).
 
 ## Workflow
 
 1. Edit `spec/spec.human`. Only you edit `.human` files.
-2. Say "regenerate". The robot rewrites `spec/spec.bot` from your spec.
+2. Say `regen`. The agent writes `spec/spec.bot` and leaves proposed definitions unlinked.
 3. Review `spec.bot`. Change your intent in `spec.human`, never in `spec.bot`.
-4. Approve, and the robot implements against the reviewed `spec.bot`.
+4. Say `approve`. After implementing and testing, the agent checks the actual file and 1-based line for each completed definition. It updates only the pointers in the reviewed spec, keeping comments and wording intact.
+5. On later `regen` runs, the agent rechecks each target, updates moved links and removes links to missing implementations.
+
+For example, a service and one method may be implemented while another method is still a proposal.
+
+```text
+@Agent [./src/agent.ts][12]
+- %execute [./src/agent.ts][24] // run the task
+- %validate
+```
+
+All three definitions are valid. A malformed pointer such as `[./src/agent.ts][x]` triggers a `broken-pointer` warning, as does a missing file or out-of-range line when the project root is available. The agent must verify the implementation itself. A nearby HTTP handler or a blank line is never a substitute.
 
 ## Tools
 
